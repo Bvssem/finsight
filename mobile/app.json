@@ -1,0 +1,27 @@
+{
+  "expo": {
+    "name": "FinSight",
+    "slug": "finsight",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "scheme": "finsight",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.finsight.app"
+    },
+    "android": {
+      "package": "com.finsight.app",
+      "predictiveBackGestureEnabled": false
+    },
+    "plugins": [
+      "expo-secure-store",
+      "expo-sqlite",
+      "expo-splash-screen"
+    ],
+    "extra": {
+      "apiUrl": "http://localhost:8000",
+      "apiUrlNote": "For a real device, replace with http://<LAN-IP>:8000 (same Wi-Fi). Production must use HTTPS."
+    }
+  }
+}
