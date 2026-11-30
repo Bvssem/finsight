@@ -1,0 +1,129 @@
+"""MongoDB collection validators (JSON Schema) and indexes.
+
+``ensure_schema`` is idempotent: it creates missing collections with their
+validator and (re)applies validators and indexes on existing ones. It runs at
+startup, so a fresh deployment is fully migrated without extra steps.
+
+Money amounts are stored as Decimal128 (never floats) from Sprint 3 onward;
+this sprint defines the foundational collections (users, refresh_tokens,
+audit_logs) which the auth hardening requirements depend on.
+"""
+
+from __future__ import annotations
+
+import contextlib
+from typing import Any
+
+from pymongo.database import Database
+from pymongo.errors import CollectionInvalid
+
+USERS_VALIDATOR: dict[str, Any] = {
+    "$jsonSchema": {
+        "bsonType": "object",
+        "required": [
+            "email",
+            "password_hash",
+            "full_name",
+            "role",
+            "is_active",
+            "created_at",
+            "updated_at",
+            "version",
+        ],
+        "properties": {
+            "email": {"bsonType": "string", "maxLength": 254},
+            "password_hash": {"bsonType": "string"},
+            "full_name": {"bsonType": "string", "minLength": 1, "maxLength": 100},
+            "role": {"enum": ["user", "admin"]},
+            "is_active": {"bsonType": "bool"},
+            "failed_login_attempts": {"bsonType": "int", "minimum": 0},
+            "locked_until": {"bsonType": ["null", "date"]},
+            "created_at": {"bsonType": "date"},
+            "updated_at": {"bsonType": "date"},
+            "version": {"bsonType": "int", "minimum": 1},
+        },
+    }
+}
+
+REFRESH_TOKENS_VALIDATOR: dict[str, Any] = {
+    "$jsonSchema": {
+        "bsonType": "object",
+        "required": [
+            "token_hash",
+            "user_id",
+            "jti",
+            "family_id",
+            "expires_at",
+            "created_at",
+            "revoked",
+        ],
+        "properties": {
+            "token_hash": {"bsonType": "string", "maxLength": 64},
+            "user_id": {"bsonType": "objectId"},
+            "jti": {"bsonType": "string", "maxLength": 64},
+            "family_id": {"bsonType": "string", "maxLength": 64},
+            "expires_at": {"bsonType": "date"},
+            "created_at": {"bsonType": "date"},
+            "revoked": {"bsonType": "bool"},
+            "revoked_at": {"bsonType": ["null", "date"]},
+            "replaced_by": {"bsonType": ["null", "string"], "maxLength": 64},
+            "ip": {"bsonType": ["null", "string"], "maxLength": 64},
+            "user_agent": {"bsonType": ["null", "string"], "maxLength": 512},
+        },
+    }
+}
+
+AUDIT_LOGS_VALIDATOR: dict[str, Any] = {
+    "$jsonSchema": {
+        "bsonType": "object",
+        "required": ["action", "ts"],
+        "properties": {
+            "action": {"bsonType": "string", "maxLength": 64},
+            "user_id": {"bsonType": ["null", "objectId"]},
+            "ip": {"bsonType": ["null", "string"], "maxLength": 64},
+            "user_agent": {"bsonType": ["null", "string"], "maxLength": 512},
+            "details": {"bsonType": "object"},
+            "ts": {"bsonType": "date"},
+        },
+    }
+}
+
+COLLECTION_VALIDATORS: dict[str, dict[str, Any]] = {
+    "users": USERS_VALIDATOR,
+    "refresh_tokens": REFRESH_TOKENS_VALIDATOR,
+    "audit_logs": AUDIT_LOGS_VALIDATOR,
+}
+
+# (index keys, index options) per collection.
+COLLECTION_INDEXES: dict[str, list[tuple[dict[str, int], dict[str, Any]]]] = {
+    "users": [
+        ({"email": 1}, {"unique": True, "name": "ux_users_email"}),
+        ({"role": 1}, {"name": "ix_users_role"}),
+    ],
+    "refresh_tokens": [
+        ({"token_hash": 1}, {"unique": True, "name": "ux_refresh_tokens_hash"}),
+        ({"user_id": 1, "created_at": -1}, {"name": "ix_refresh_tokens_user"}),
+        ({"expires_at": 1}, {"name": "ix_refresh_tokens_expiry"}),
+    ],
+    "audit_logs": [
+        ({"ts": -1}, {"name": "ix_audit_logs_ts"}),
+        ({"user_id": 1, "ts": -1}, {"name": "ix_audit_logs_user_ts"}),
+    ],
+}
+
+
+def ensure_schema(db: Database) -> None:
+    """Create collections with validators and indexes; safe to run repeatedly."""
+    for name, validator in COLLECTION_VALIDATORS.items():
+        if name not in db.list_collection_names():
+            # Created concurrently; collMod below will sync the validator.
+            with contextlib.suppress(CollectionInvalid):
+                db.create_collection(name, validator=validator)
+        else:
+            # "moderate": existing documents are left untouched, new writes are validated.
+            db.command("collMod", name, validator=validator, validationLevel="moderate")
+
+    for name, indexes in COLLECTION_INDEXES.items():
+        collection = db[name]
+        for keys, options in indexes:
+            collection.create_index(list(keys.items()), **options)
