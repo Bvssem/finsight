@@ -1,0 +1,37 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.pytest_cache/
+.coverage
+coverage.xml
+htmlcov/
+.ruff_cache/
+
+# Environment & secrets (never commit)
+.env
+.env.*
+!.env.example
+
+# Node / Expo / Metro
+node_modules/
+.expo/
+dist/
+web-build/
+expo-env.d.ts
+*.tsbuildinfo
+npm-debug.*
+
+# Local test-infra caches (mongodb-memory-server binaries)
+.cache/
+
+# IDE / OS
+.idea/
+.vscode/
+.DS_Store
+*.log
+
+# Native build folders (Expo prebuild)
+/ios
+/android
