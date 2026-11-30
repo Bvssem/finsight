@@ -1,0 +1,9 @@
+{
+  "name": "finsight-test-infra",
+  "private": true,
+  "type": "module",
+  "description": "Local test infrastructure (disposable MongoDB for pytest)",
+  "dependencies": {
+    "mongodb-memory-server": "11.4.0"
+  }
+}
