@@ -1,0 +1,72 @@
+"""Shared constants and enumerations for the FinSight API."""
+
+from __future__ import annotations
+
+import os
+from enum import StrEnum
+
+
+class Roles(StrEnum):
+    """User roles. Regular registration always creates USER accounts."""
+
+    USER = "user"
+    ADMIN = "admin"
+
+
+class AuditAction(StrEnum):
+    """Audit log action identifiers.
+
+    Audit entries must never contain credentials or tokens, only these
+    identifiers plus contextual metadata (IP, user agent, reason codes).
+    """
+
+    REGISTER = "auth.register"
+    LOGIN_SUCCESS = "auth.login.success"
+    LOGIN_FAILURE = "auth.login.failure"
+    LOGIN_LOCKED = "auth.login.locked"
+    LOGOUT = "auth.logout"
+    LOGOUT_ALL = "auth.logout_all"
+    REFRESH_REUSE = "security.refresh_token_reuse"
+    ROLE_CHANGE = "admin.role_change"
+    USER_DISABLED = "admin.user_disabled"
+    USER_ENABLED = "admin.user_enabled"
+    USER_DELETED = "admin.user_deleted"
+    DATA_EXPORT = "data.export"
+    DATA_DELETION = "data.deletion"
+
+
+class ErrorCode:
+    """Machine-readable error codes returned in the ``error.code`` field.
+
+    Clients (mobile app) map these codes to localized French messages.
+    """
+
+    BAD_REQUEST = "bad_request"
+    BAD_JSON = "bad_json"
+    UNAUTHORIZED = "unauthorized"
+    TOKEN_EXPIRED = "token_expired"
+    INVALID_TOKEN = "invalid_token"
+    FRESH_TOKEN_REQUIRED = "fresh_token_required"
+    INVALID_CREDENTIALS = "invalid_credentials"
+    ACCOUNT_LOCKED = "account_locked"
+    ACCOUNT_DISABLED = "account_disabled"
+    FORBIDDEN = "forbidden"
+    NOT_FOUND = "not_found"
+    METHOD_NOT_ALLOWED = "method_not_allowed"
+    CONFLICT = "conflict"
+    EMAIL_TAKEN = "email_taken"
+    WEAK_PASSWORD = "weak_password"
+    VALIDATION_ERROR = "validation_error"
+    PAYLOAD_TOO_LARGE = "payload_too_large"
+    UNSUPPORTED_MEDIA_TYPE = "unsupported_media_type"
+    RATE_LIMITED = "rate_limited"
+    INTERNAL_ERROR = "internal_error"
+
+
+# Per-endpoint rate limits (Flask-Limiter syntax, keyed on client IP).
+# Read from the environment so tests and deployments can tune them.
+AUTH_RATE_LIMITS: dict[str, str] = {
+    "login": os.environ.get("RATELIMIT_AUTH_LOGIN", "10 per minute"),
+    "register": os.environ.get("RATELIMIT_AUTH_REGISTER", "10 per hour"),
+    "refresh": os.environ.get("RATELIMIT_AUTH_REFRESH", "30 per minute"),
+}
