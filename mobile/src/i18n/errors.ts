@@ -17,6 +17,12 @@ const CODE_TO_KEY: Record<string, FrKey> = {
   token_expired: "errors.token_expired",
   invalid_token: "errors.unauthorized",
   validation_error: "errors.validation_error",
+  not_found: "errors.not_found",
+  invalid_id: "errors.invalid_id",
+  category_name_taken: "errors.category_name_taken",
+  category_in_use: "errors.category_in_use",
+  category_not_found: "errors.category_not_found",
+  category_kind_mismatch: "errors.category_kind_mismatch",
 };
 
 export function mapApiErrorToFrench(error: unknown): string {
