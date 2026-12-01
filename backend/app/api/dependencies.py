@@ -4,10 +4,14 @@ from __future__ import annotations
 
 from app.db.mongo import get_db
 from app.repositories.audit_logs import AuditLogsRepository
+from app.repositories.categories import CategoriesRepository
 from app.repositories.refresh_tokens import RefreshTokensRepository
+from app.repositories.transactions import TransactionsRepository
 from app.repositories.users import UsersRepository
 from app.services.audit_service import AuditService
 from app.services.auth_service import AuthService
+from app.services.categories_service import CategoryService
+from app.services.transactions_service import TransactionService
 
 
 def get_auth_service() -> AuthService:
@@ -16,5 +20,26 @@ def get_auth_service() -> AuthService:
     return AuthService(
         users=UsersRepository(db),
         refresh_tokens=RefreshTokensRepository(db),
+        categories=CategoriesRepository(db),
+        audit=AuditService(AuditLogsRepository(db)),
+    )
+
+
+def get_category_service() -> CategoryService:
+    """Build a CategoryService bound to the current application's database."""
+    db = get_db()
+    return CategoryService(
+        categories=CategoriesRepository(db),
+        transactions=TransactionsRepository(db),
+        audit=AuditService(AuditLogsRepository(db)),
+    )
+
+
+def get_transaction_service() -> TransactionService:
+    """Build a TransactionService bound to the current application's database."""
+    db = get_db()
+    return TransactionService(
+        transactions=TransactionsRepository(db),
+        categories=CategoriesRepository(db),
         audit=AuditService(AuditLogsRepository(db)),
     )
