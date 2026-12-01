@@ -4,9 +4,8 @@
 validator and (re)applies validators and indexes on existing ones. It runs at
 startup, so a fresh deployment is fully migrated without extra steps.
 
-Money amounts are stored as Decimal128 (never floats) from Sprint 3 onward;
-this sprint defines the foundational collections (users, refresh_tokens,
-audit_logs) which the auth hardening requirements depend on.
+Money amounts are stored as Decimal128 quantized to 3 decimal places (TND /
+millimes) — never as floats or strings.
 """
 
 from __future__ import annotations
@@ -88,10 +87,66 @@ AUDIT_LOGS_VALIDATOR: dict[str, Any] = {
     }
 }
 
+CATEGORIES_VALIDATOR: dict[str, Any] = {
+    "$jsonSchema": {
+        "bsonType": "object",
+        "required": [
+            "user_id",
+            "name",
+            "kind",
+            "color",
+            "created_at",
+            "updated_at",
+            "version",
+        ],
+        "properties": {
+            "user_id": {"bsonType": "objectId"},
+            "name": {"bsonType": "string", "minLength": 1, "maxLength": 50},
+            "kind": {"enum": ["income", "expense"]},
+            "color": {"bsonType": "string", "pattern": "^#[0-9a-fA-F]{6}$"},
+            "created_at": {"bsonType": "date"},
+            "updated_at": {"bsonType": "date"},
+            "version": {"bsonType": "int", "minimum": 1},
+        },
+    }
+}
+
+TRANSACTIONS_VALIDATOR: dict[str, Any] = {
+    "$jsonSchema": {
+        "bsonType": "object",
+        "required": [
+            "user_id",
+            "type",
+            "amount",
+            "currency",
+            "category_id",
+            "note",
+            "date",
+            "created_at",
+            "updated_at",
+            "version",
+        ],
+        "properties": {
+            "user_id": {"bsonType": "objectId"},
+            "type": {"enum": ["income", "expense"]},
+            "amount": {"bsonType": "decimal"},
+            "currency": {"enum": ["TND"]},
+            "category_id": {"bsonType": ["null", "objectId"]},
+            "note": {"bsonType": ["null", "string"], "maxLength": 500},
+            "date": {"bsonType": "date"},
+            "created_at": {"bsonType": "date"},
+            "updated_at": {"bsonType": "date"},
+            "version": {"bsonType": "int", "minimum": 1},
+        },
+    }
+}
+
 COLLECTION_VALIDATORS: dict[str, dict[str, Any]] = {
     "users": USERS_VALIDATOR,
     "refresh_tokens": REFRESH_TOKENS_VALIDATOR,
     "audit_logs": AUDIT_LOGS_VALIDATOR,
+    "categories": CATEGORIES_VALIDATOR,
+    "transactions": TRANSACTIONS_VALIDATOR,
 }
 
 # (index keys, index options) per collection.
@@ -108,6 +163,21 @@ COLLECTION_INDEXES: dict[str, list[tuple[dict[str, int], dict[str, Any]]]] = {
     "audit_logs": [
         ({"ts": -1}, {"name": "ix_audit_logs_ts"}),
         ({"user_id": 1, "ts": -1}, {"name": "ix_audit_logs_user_ts"}),
+    ],
+    "categories": [
+        (
+            {"user_id": 1, "kind": 1, "name": 1},
+            {"unique": True, "name": "ux_categories_user_kind_name"},
+        ),
+        ({"user_id": 1, "kind": 1}, {"name": "ix_categories_user_kind"}),
+    ],
+    "transactions": [
+        (
+            {"user_id": 1, "date": -1, "_id": -1},
+            {"name": "ix_transactions_user_date"},
+        ),
+        ({"user_id": 1, "category_id": 1}, {"name": "ix_transactions_user_category"}),
+        ({"user_id": 1, "type": 1}, {"name": "ix_transactions_user_type"}),
     ],
 }
 

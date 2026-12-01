@@ -8,6 +8,9 @@ export type AuthStackParamList = {
 
 export type AppStackParamList = {
   Home: undefined;
+  Transactions: undefined;
+  /** `transactionId` present means edit mode; absent means creation. */
+  TransactionForm: { transactionId?: string } | undefined;
 };
 
 /** Navigation-only prop types (screens stay unit-testable without route props). */
@@ -16,3 +19,12 @@ export type RegisterNavigationProp = NativeStackScreenProps<
   AuthStackParamList,
   "Register"
 >["navigation"];
+export type HomeNavigationProp = NativeStackScreenProps<AppStackParamList, "Home">["navigation"];
+export type TransactionsNavigationProp = NativeStackScreenProps<
+  AppStackParamList,
+  "Transactions"
+>["navigation"];
+export type TransactionFormScreenProps = NativeStackScreenProps<
+  AppStackParamList,
+  "TransactionForm"
+>;

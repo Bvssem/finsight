@@ -29,10 +29,12 @@ from app.core.passwords import (
     verify_password,
 )
 from app.core.tokens import bearer_token_from_request, hash_token, issue_token_pair, utcnow
+from app.repositories.categories import CategoriesRepository
 from app.repositories.refresh_tokens import RefreshTokensRepository
 from app.repositories.users import UsersRepository
 from app.schemas.auth import user_public
 from app.services.audit_service import AuditService
+from app.services.categories_service import seed_default_categories
 
 
 class AuthService:
@@ -43,10 +45,12 @@ class AuthService:
         users: UsersRepository,
         refresh_tokens: RefreshTokensRepository,
         audit: AuditService,
+        categories: CategoriesRepository | None = None,
     ) -> None:
         self._users = users
         self._refresh_tokens = refresh_tokens
         self._audit = audit
+        self._categories = categories
 
     # ------------------------------------------------------------------ register
 
@@ -82,6 +86,13 @@ class AuthService:
         }
         user = self._users.insert(document)
         self._audit.log(AuditAction.REGISTER, user_id=user["_id"], request=request)
+        # Seed the default French categories so a new account is immediately
+        # usable (best effort: registration must not fail on a seeding error).
+        if self._categories is not None:
+            try:
+                seed_default_categories(self._categories, user["_id"])
+            except Exception:
+                current_app.logger.warning("Failed to seed default categories", exc_info=True)
         return {"user": user_public(user), **self._issue_session(user, request)}
 
     # ------------------------------------------------------------------ login

@@ -1,0 +1,199 @@
+"""Transaction service: CRUD with IDOR-scoped queries and TND amounts.
+
+Money is handled as ``Decimal`` (3 decimal places) on the way in and stored as
+BSON ``Decimal128`` — never floats. Every repository call filters on
+``user_id``; a transaction owned by another user is reported as ``not_found``.
+"""
+
+from __future__ import annotations
+
+import math
+from typing import Any
+
+from bson import ObjectId
+from flask import Request, current_app
+
+from app.constants import AuditAction, ErrorCode
+from app.core.errors import ApiError
+from app.core.money import to_decimal128
+from app.core.tokens import utcnow
+from app.repositories.categories import CategoriesRepository
+from app.repositories.transactions import TransactionsRepository
+from app.schemas.transactions import (
+    TransactionCreate,
+    TransactionListQuery,
+    TransactionUpdate,
+    transaction_public,
+)
+from app.services.audit_service import AuditService
+
+
+class TransactionService:
+    """Business logic for user transactions."""
+
+    def __init__(
+        self,
+        transactions: TransactionsRepository,
+        categories: CategoriesRepository,
+        audit: AuditService,
+    ) -> None:
+        self._transactions = transactions
+        self._categories = categories
+        self._audit = audit
+
+    # ------------------------------------------------------------------ create
+
+    def create(
+        self, *, user_id: ObjectId, data: TransactionCreate, request: Request
+    ) -> dict[str, Any]:
+        category_id = self._resolve_category(user_id, data.category_id, data.type)
+
+        now = utcnow()
+        document = {
+            "user_id": user_id,
+            "type": data.type,
+            "amount": to_decimal128(data.amount),
+            "currency": "TND",
+            "category_id": category_id,
+            "note": data.note,
+            "date": data.date,
+            "created_at": now,
+            "updated_at": now,
+            "version": 1,
+        }
+        transaction = self._transactions.insert(document)
+        self._audit.log(
+            AuditAction.TRANSACTION_CREATE,
+            user_id=user_id,
+            request=request,
+            type=data.type,
+            category_id=str(category_id) if category_id else None,
+        )
+        return self._serialize(user_id, transaction)
+
+    # ------------------------------------------------------------------ read
+
+    def get(self, *, user_id: ObjectId, transaction_id: ObjectId) -> dict[str, Any]:
+        transaction = self._transactions.find_by_id_for_user(transaction_id, user_id)
+        if transaction is None:
+            raise ApiError(404, ErrorCode.NOT_FOUND, "Transaction not found.")
+        return self._serialize(user_id, transaction)
+
+    def list(self, *, user_id: ObjectId, query: TransactionListQuery) -> dict[str, Any]:
+        page_size = min(query.page_size, current_app.config["TRANSACTIONS_MAX_PAGE_SIZE"])
+        documents, total = self._transactions.list_for_user(
+            user_id,
+            type=query.type,
+            category_id=ObjectId(query.category_id) if query.category_id else None,
+            date_from=query.date_from,
+            date_to=query.date_to,
+            page=query.page,
+            page_size=page_size,
+        )
+        categories = self._categories_for(user_id, documents)
+        return {
+            "items": [transaction_public(doc, categories) for doc in documents],
+            "page": query.page,
+            "page_size": page_size,
+            "total": total,
+            "total_pages": max(1, math.ceil(total / page_size)) if total > 0 else 0,
+        }
+
+    # ------------------------------------------------------------------ update
+
+    def update(
+        self,
+        *,
+        user_id: ObjectId,
+        transaction_id: ObjectId,
+        data: TransactionUpdate,
+        request: Request,
+    ) -> dict[str, Any]:
+        existing = self._transactions.find_by_id_for_user(transaction_id, user_id)
+        if existing is None:
+            raise ApiError(404, ErrorCode.NOT_FOUND, "Transaction not found.")
+
+        fields: dict[str, Any] = {}
+        provided = data.model_fields_set
+        # The FINAL category must match the FINAL transaction type.
+        final_type = data.type if "type" in provided and data.type else existing["type"]
+
+        if "type" in provided and data.type != existing["type"]:
+            fields["type"] = data.type
+        if "amount" in provided and data.amount is not None:
+            fields["amount"] = to_decimal128(data.amount)
+        if "category_id" in provided:
+            fields["category_id"] = self._resolve_category(user_id, data.category_id, final_type)
+        elif final_type != existing["type"] and existing.get("category_id") is not None:
+            # Type flip: the retained category must match the new type too.
+            self._assert_category_matches_type(user_id, existing["category_id"], final_type)
+        if "note" in provided and data.note != existing.get("note"):
+            fields["note"] = data.note
+        if "date" in provided and data.date is not None:
+            fields["date"] = data.date.replace(microsecond=0)
+
+        if not fields:
+            return self._serialize(user_id, existing)  # no-op keeps the version
+
+        updated = self._transactions.update_fields(transaction_id, user_id, fields)
+        if updated is None:
+            raise ApiError(404, ErrorCode.NOT_FOUND, "Transaction not found.")
+        self._audit.log(
+            AuditAction.TRANSACTION_UPDATE,
+            user_id=user_id,
+            request=request,
+            fields=sorted(fields),
+        )
+        return self._serialize(user_id, updated)
+
+    # ------------------------------------------------------------------ delete
+
+    def delete(self, *, user_id: ObjectId, transaction_id: ObjectId, request: Request) -> None:
+        deleted = self._transactions.delete_for_user(transaction_id, user_id)
+        if not deleted:
+            raise ApiError(404, ErrorCode.NOT_FOUND, "Transaction not found.")
+        self._audit.log(AuditAction.TRANSACTION_DELETE, user_id=user_id, request=request)
+
+    # ------------------------------------------------------------------ helpers
+
+    def _resolve_category(
+        self, user_id: ObjectId, category_id: str | None, expected_type: str
+    ) -> ObjectId | None:
+        """Validate the referenced category: owned, existing, matching kind."""
+        if category_id is None:
+            return None
+        parsed = ObjectId(category_id)
+        category = self._categories.find_by_id_for_user(parsed, user_id)
+        if category is None:
+            # Unknown or foreign: same error, no existence leak.
+            raise ApiError(422, ErrorCode.CATEGORY_NOT_FOUND, "Unknown category.")
+        if category["kind"] != expected_type:
+            # An expense must use an expense category (and income likewise).
+            raise ApiError(
+                422,
+                ErrorCode.CATEGORY_KIND_MISMATCH,
+                "The category does not match the transaction type.",
+            )
+        return parsed
+
+    def _assert_category_matches_type(
+        self, user_id: ObjectId, category_id: ObjectId, expected_type: str
+    ) -> None:
+        """Re-validate a retained category when only the type changes."""
+        category = self._categories.find_by_id_for_user(category_id, user_id)
+        if category is not None and category["kind"] != expected_type:
+            raise ApiError(
+                422,
+                ErrorCode.CATEGORY_KIND_MISMATCH,
+                "The category does not match the transaction type.",
+            )
+
+    def _categories_for(
+        self, user_id: ObjectId, documents: list[dict[str, Any]]
+    ) -> dict[str, dict[str, Any]]:
+        ids = [doc["category_id"] for doc in documents if doc.get("category_id") is not None]
+        return self._categories.find_by_ids_for_user(user_id, ids)
+
+    def _serialize(self, user_id: ObjectId, transaction: dict[str, Any]) -> dict[str, Any]:
+        categories = self._categories_for(user_id, [transaction])
+        return transaction_public(transaction, categories)

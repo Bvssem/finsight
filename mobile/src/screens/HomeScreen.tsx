@@ -5,10 +5,11 @@ import { Button } from "../components/ui/Button";
 import { ErrorBanner } from "../components/ui/ErrorBanner";
 import { Screen } from "../components/ui/Screen";
 import { t } from "../i18n/fr";
+import type { HomeNavigationProp } from "../navigation/types";
 import { useTheme } from "../theme/ThemeProvider";
 import { useAuthStore } from "../stores/authStore";
 
-export function HomeScreen() {
+export function HomeScreen({ navigation }: { navigation: HomeNavigationProp }) {
   const { colors } = useTheme();
   const user = useAuthStore((state) => state.user);
   const logout = useAuthStore((state) => state.logout);
@@ -45,6 +46,11 @@ export function HomeScreen() {
           {t("home.dashboardPlaceholder")}
         </Text>
       </View>
+
+      <Button
+        title={t("home.transactionsLink")}
+        onPress={() => navigation.navigate("Transactions")}
+      />
 
       <ErrorBanner message={error} />
       <View style={styles.actions}>

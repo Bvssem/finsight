@@ -8,6 +8,8 @@ import { useAuthStore } from "../stores/authStore";
 import { LoginScreen } from "../screens/auth/LoginScreen";
 import { RegisterScreen } from "../screens/auth/RegisterScreen";
 import { HomeScreen } from "../screens/HomeScreen";
+import { TransactionsScreen } from "../screens/transactions/TransactionsScreen";
+import { TransactionFormScreen } from "../screens/transactions/TransactionFormScreen";
 import type { AppStackParamList, AuthStackParamList } from "./types";
 
 const AuthStack = createNativeStackNavigator<AuthStackParamList>();
@@ -26,6 +28,21 @@ function AppNavigator() {
   return (
     <AppStack.Navigator>
       <AppStack.Screen name="Home" component={HomeScreen} options={{ title: "FinSight" }} />
+      <AppStack.Screen
+        name="Transactions"
+        component={TransactionsScreen}
+        options={{ title: "Transactions" }}
+      />
+      <AppStack.Screen
+        name="TransactionForm"
+        component={TransactionFormScreen}
+        options={({ route }) => ({
+          title:
+            route.params?.transactionId !== undefined
+              ? "Modifier la transaction"
+              : "Ajouter une transaction",
+        })}
+      />
     </AppStack.Navigator>
   );
 }

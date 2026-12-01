@@ -27,6 +27,12 @@ class AuditAction(StrEnum):
     LOGOUT = "auth.logout"
     LOGOUT_ALL = "auth.logout_all"
     REFRESH_REUSE = "security.refresh_token_reuse"
+    CATEGORY_CREATE = "category.create"
+    CATEGORY_UPDATE = "category.update"
+    CATEGORY_DELETE = "category.delete"
+    TRANSACTION_CREATE = "transaction.create"
+    TRANSACTION_UPDATE = "transaction.update"
+    TRANSACTION_DELETE = "transaction.delete"
     ROLE_CHANGE = "admin.role_change"
     USER_DISABLED = "admin.user_disabled"
     USER_ENABLED = "admin.user_enabled"
@@ -61,6 +67,12 @@ class ErrorCode:
     UNSUPPORTED_MEDIA_TYPE = "unsupported_media_type"
     RATE_LIMITED = "rate_limited"
     INTERNAL_ERROR = "internal_error"
+    # Transactions & categories (Sprint 2)
+    INVALID_ID = "invalid_id"
+    CATEGORY_NAME_TAKEN = "category_name_taken"
+    CATEGORY_IN_USE = "category_in_use"
+    CATEGORY_NOT_FOUND = "category_not_found"
+    CATEGORY_KIND_MISMATCH = "category_kind_mismatch"
 
 
 # Per-endpoint rate limits (Flask-Limiter syntax, keyed on client IP).
@@ -69,4 +81,23 @@ AUTH_RATE_LIMITS: dict[str, str] = {
     "login": os.environ.get("RATELIMIT_AUTH_LOGIN", "10 per minute"),
     "register": os.environ.get("RATELIMIT_AUTH_REGISTER", "10 per hour"),
     "refresh": os.environ.get("RATELIMIT_AUTH_REFRESH", "30 per minute"),
+}
+
+# Default categories seeded for every new account (French UI labels).
+# (name, kind, color) — names are unique per user and kind.
+DEFAULT_CATEGORIES: tuple[tuple[str, str, str], ...] = (
+    ("Alimentation", "expense", "#F59E0B"),
+    ("Logement", "expense", "#8B5CF6"),
+    ("Transport", "expense", "#0EA5E9"),
+    ("Loisirs", "expense", "#EC4899"),
+    ("Santé", "expense", "#10B981"),
+    ("Autres", "expense", "#64748B"),
+    ("Salaire", "income", "#059669"),
+    ("Autres revenus", "income", "#22C55E"),
+)
+
+# Fallback colors when a category is created without one.
+DEFAULT_CATEGORY_COLORS: dict[str, str] = {
+    "expense": "#2563EB",
+    "income": "#059669",
 }

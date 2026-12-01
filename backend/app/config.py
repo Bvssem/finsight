@@ -102,6 +102,10 @@ class BaseConfig:
         # Audit log retention (used by a periodic cleanup task; informational here)
         self.AUDIT_RETENTION_DAYS = _env_int("AUDIT_RETENTION_DAYS", 365)
 
+        # Transactions list pagination
+        self.TRANSACTIONS_DEFAULT_PAGE_SIZE = _env_int("TRANSACTIONS_DEFAULT_PAGE_SIZE", 20)
+        self.TRANSACTIONS_MAX_PAGE_SIZE = _env_int("TRANSACTIONS_MAX_PAGE_SIZE", 100)
+
     def validate(self) -> None:
         """Refuse to start when security-critical settings are missing or weak."""
         secret = self.JWT_SECRET_KEY
