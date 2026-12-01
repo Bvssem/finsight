@@ -86,6 +86,21 @@ def auth_headers(registered: dict[str, object]) -> dict[str, str]:
 
 
 @pytest.fixture()
+def second_user_headers(client: FlaskClient) -> dict[str, str]:
+    """A second registered user (different account) — for IDOR tests."""
+    response = client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": "sofiane@example.tn",
+            "password": "AutreMotDePasse456",
+            "full_name": "Sofiane Ben Ali",
+        },
+    )
+    assert response.status_code == 201, response.get_json()
+    return {"Authorization": f"Bearer {response.get_json()['access_token']}"}
+
+
+@pytest.fixture()
 def refresh_headers(registered: dict[str, object]) -> dict[str, str]:
     """Authorization header carrying the refresh token."""
     return {"Authorization": f"Bearer {registered['refresh_token']}"}
