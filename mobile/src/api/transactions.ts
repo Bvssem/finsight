@@ -1,0 +1,90 @@
+/** Transaction API calls. Amounts cross the wire as 3-decimal TND strings. */
+import { apiDelete, apiGet, apiPatch, apiPost } from "./client";
+import type {
+  ApiTransactionDto,
+  ApiTransactionListDto,
+  Transaction,
+  TransactionList,
+  TransactionType,
+} from "./types";
+import { toTransaction, toTransactionList } from "./types";
+
+export interface TransactionFilters {
+  page?: number;
+  pageSize?: number;
+  type?: TransactionType;
+  categoryId?: string;
+  dateFrom?: string;
+  dateTo?: string;
+}
+
+export interface TransactionInput {
+  type: TransactionType;
+  /** TND amount with exactly 3 decimals, dot separator (e.g. "125.500"). */
+  amount: string;
+  categoryId?: string | null;
+  note?: string | null;
+  /** ISO 8601 date-time, e.g. "2026-12-01T00:00:00Z". */
+  date: string;
+}
+
+function buildQuery(filters: TransactionFilters): string {
+  const params = new URLSearchParams();
+  if (filters.page !== undefined) {
+    params.set("page", String(filters.page));
+  }
+  if (filters.pageSize !== undefined) {
+    params.set("page_size", String(filters.pageSize));
+  }
+  if (filters.type !== undefined) {
+    params.set("type", filters.type);
+  }
+  if (filters.categoryId !== undefined && filters.categoryId !== "") {
+    params.set("category_id", filters.categoryId);
+  }
+  if (filters.dateFrom !== undefined) {
+    params.set("date_from", filters.dateFrom);
+  }
+  if (filters.dateTo !== undefined) {
+    params.set("date_to", filters.dateTo);
+  }
+  const query = params.toString();
+  return query === "" ? "" : `?${query}`;
+}
+
+export function fetchTransactions(filters: TransactionFilters = {}): Promise<TransactionList> {
+  return apiGet<ApiTransactionListDto>(`/api/v1/transactions${buildQuery(filters)}`).then(
+    toTransactionList,
+  );
+}
+
+export function fetchTransaction(id: string): Promise<Transaction> {
+  return apiGet<ApiTransactionDto>(`/api/v1/transactions/${id}`).then(toTransaction);
+}
+
+export function createTransaction(input: TransactionInput): Promise<Transaction> {
+  return apiPost<ApiTransactionDto>("/api/v1/transactions", {
+    type: input.type,
+    amount: input.amount,
+    category_id: input.categoryId ?? null,
+    note: input.note ?? null,
+    date: input.date,
+  }).then(toTransaction);
+}
+
+export function updateTransaction(
+  id: string,
+  changes: Partial<TransactionInput>,
+): Promise<Transaction> {
+  return apiPatch<ApiTransactionDto>(`/api/v1/transactions/${id}`, {
+    ...(changes.type !== undefined ? { type: changes.type } : {}),
+    ...(changes.amount !== undefined ? { amount: changes.amount } : {}),
+    ...(changes.categoryId !== undefined ? { category_id: changes.categoryId ?? null } : {}),
+    ...(changes.note !== undefined ? { note: changes.note } : {}),
+    ...(changes.date !== undefined ? { date: changes.date } : {}),
+  }).then(toTransaction);
+}
+
+export function deleteTransaction(id: string): Promise<void> {
+  return apiDelete<void>(`/api/v1/transactions/${id}`);
+}
