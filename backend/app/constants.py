@@ -33,6 +33,9 @@ class AuditAction(StrEnum):
     TRANSACTION_CREATE = "transaction.create"
     TRANSACTION_UPDATE = "transaction.update"
     TRANSACTION_DELETE = "transaction.delete"
+    BUDGET_CREATE = "budget.create"
+    BUDGET_UPDATE = "budget.update"
+    BUDGET_DELETE = "budget.delete"
     ROLE_CHANGE = "admin.role_change"
     USER_DISABLED = "admin.user_disabled"
     USER_ENABLED = "admin.user_enabled"
@@ -73,6 +76,14 @@ class ErrorCode:
     CATEGORY_IN_USE = "category_in_use"
     CATEGORY_NOT_FOUND = "category_not_found"
     CATEGORY_KIND_MISMATCH = "category_kind_mismatch"
+    # Budgets (Sprint 4)
+    BUDGET_EXISTS = "budget_exists"
+
+
+#: Budget month window (relative to the current UTC month): how far in the
+#: past / in the future a "YYYY-MM" budget may be created or queried.
+BUDGET_MONTHS_PAST = 24
+BUDGET_MONTHS_FUTURE = 12
 
 
 # Per-endpoint rate limits (Flask-Limiter syntax, keyed on client IP).

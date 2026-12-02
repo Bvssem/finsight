@@ -14,6 +14,7 @@ from flask import Request
 from app.constants import DEFAULT_CATEGORIES, DEFAULT_CATEGORY_COLORS, AuditAction, ErrorCode
 from app.core.errors import ApiError
 from app.core.tokens import utcnow
+from app.repositories.budgets import BudgetsRepository
 from app.repositories.categories import CategoriesRepository
 from app.repositories.transactions import TransactionsRepository
 from app.schemas.categories import CategoryCreate, CategoryUpdate, category_public
@@ -45,10 +46,12 @@ class CategoryService:
         self,
         categories: CategoriesRepository,
         transactions: TransactionsRepository,
+        budgets: BudgetsRepository,
         audit: AuditService,
     ) -> None:
         self._categories = categories
         self._transactions = transactions
+        self._budgets = budgets
         self._audit = audit
 
     # ------------------------------------------------------------------ create
@@ -131,12 +134,13 @@ class CategoryService:
             raise ApiError(404, ErrorCode.NOT_FOUND, "Category not found.")
 
         in_use = self._transactions.count_for_category(user_id, category_id)
-        if in_use > 0:
+        budget_count = self._budgets.count_for_category(user_id, category_id)
+        if in_use > 0 or budget_count > 0:
             raise ApiError(
                 409,
                 ErrorCode.CATEGORY_IN_USE,
-                "This category is used by one or more transactions.",
-                details={"transaction_count": in_use},
+                "This category is used by one or more transactions or budgets.",
+                details={"transaction_count": in_use, "budget_count": budget_count},
             )
 
         deleted = self._categories.delete_for_user(category_id, user_id)
