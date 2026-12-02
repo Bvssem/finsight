@@ -1,5 +1,12 @@
 /** Tests for the TND money helpers. */
-import { formatSignedTnd, formatTnd, parseAmountInput, toApiAmount } from "../utils/money";
+import {
+  formatBalanceTnd,
+  formatPercentFr,
+  formatSignedTnd,
+  formatTnd,
+  parseAmountInput,
+  toApiAmount,
+} from "../utils/money";
 
 const NBSP = "\u00A0";
 
@@ -56,5 +63,35 @@ describe("formatSignedTnd", () => {
   it("prefixes expenses with minus and incomes with plus", () => {
     expect(formatSignedTnd("125.500", "expense")).toBe(`-${NBSP}125,500 TND`);
     expect(formatSignedTnd("1800.000", "income")).toBe(`+${NBSP}1${NBSP}800,000 TND`);
+  });
+});
+
+describe("formatPercentFr", () => {
+  it("renders ratios as French percentages with one decimal", () => {
+    expect(formatPercentFr(0.7367)).toBe(`73,7${NBSP}%`);
+    expect(formatPercentFr(0.2633)).toBe(`26,3${NBSP}%`);
+    expect(formatPercentFr(1)).toBe(`100,0${NBSP}%`);
+    expect(formatPercentFr(0)).toBe(`0,0${NBSP}%`);
+  });
+
+  it("renders a dash for non-finite values", () => {
+    expect(formatPercentFr(Number.NaN)).toBe("—");
+    expect(formatPercentFr(Number.POSITIVE_INFINITY)).toBe("—");
+  });
+});
+
+describe("formatBalanceTnd", () => {
+  it("renders positive balances like plain amounts", () => {
+    expect(formatBalanceTnd("1064.249")).toBe(`1${NBSP}064,249 TND`);
+    expect(formatBalanceTnd(0)).toBe(`0,000 TND`);
+  });
+
+  it("prefixes negative balances with a minus and a non-breaking space", () => {
+    expect(formatBalanceTnd("-35.751")).toBe(`-${NBSP}35,751 TND`);
+    expect(formatBalanceTnd(-1250.5)).toBe(`-${NBSP}1${NBSP}250,500 TND`);
+  });
+
+  it("renders a dash for unparseable values", () => {
+    expect(formatBalanceTnd("oops")).toBe("—");
   });
 });

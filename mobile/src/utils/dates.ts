@@ -63,3 +63,21 @@ export function todayFrDate(): string {
   const month = String(now.getMonth() + 1).padStart(2, "0");
   return `${day}/${month}/${now.getFullYear()}`;
 }
+
+/**
+ * Short French label for a "YYYY-MM" month key (as returned by the stats
+ * endpoint): "juil. 26". The two-digit year disambiguates 12-month windows
+ * that span a year boundary.
+ */
+export function monthLabelFr(monthKey: string): string {
+  const match = /^(\d{4})-(\d{2})$/.exec(monthKey);
+  if (match === null) {
+    return monthKey;
+  }
+  const year = match[1];
+  const monthIndex = Number(match[2]) - 1;
+  if (monthIndex < 0 || monthIndex > 11) {
+    return monthKey;
+  }
+  return `${MONTHS_FR[monthIndex]} ${year.slice(2)}`;
+}
