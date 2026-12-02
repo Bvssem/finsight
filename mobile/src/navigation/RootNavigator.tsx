@@ -10,6 +10,8 @@ import { RegisterScreen } from "../screens/auth/RegisterScreen";
 import { HomeScreen } from "../screens/HomeScreen";
 import { TransactionsScreen } from "../screens/transactions/TransactionsScreen";
 import { TransactionFormScreen } from "../screens/transactions/TransactionFormScreen";
+import { BudgetsScreen } from "../screens/budgets/BudgetsScreen";
+import { BudgetFormScreen } from "../screens/budgets/BudgetFormScreen";
 import type { AppStackParamList, AuthStackParamList } from "./types";
 
 const AuthStack = createNativeStackNavigator<AuthStackParamList>();
@@ -41,6 +43,14 @@ function AppNavigator() {
             route.params?.transactionId !== undefined
               ? "Modifier la transaction"
               : "Ajouter une transaction",
+        })}
+      />
+      <AppStack.Screen name="Budgets" component={BudgetsScreen} options={{ title: "Budgets" }} />
+      <AppStack.Screen
+        name="BudgetForm"
+        component={BudgetFormScreen}
+        options={({ route }) => ({
+          title: route.params?.budgetId !== undefined ? "Modifier le budget" : "Ajouter un budget",
         })}
       />
     </AppStack.Navigator>

@@ -19,6 +19,21 @@ const MONTHS_FR = [
   "déc.",
 ] as const;
 
+const MONTHS_FR_FULL = [
+  "janvier",
+  "février",
+  "mars",
+  "avril",
+  "mai",
+  "juin",
+  "juillet",
+  "août",
+  "septembre",
+  "octobre",
+  "novembre",
+  "décembre",
+] as const;
+
 /** Formats an ISO date for a list row: "1 déc. 2026". */
 export function formatDateFr(iso: string): string {
   const date = new Date(iso);
@@ -80,4 +95,46 @@ export function monthLabelFr(monthKey: string): string {
     return monthKey;
   }
   return `${MONTHS_FR[monthIndex]} ${year.slice(2)}`;
+}
+
+/** Full French title for a "YYYY-MM" month key: "décembre 2026". */
+export function monthTitleFr(monthKey: string): string {
+  const match = /^(\d{4})-(\d{2})$/.exec(monthKey);
+  if (match === null) {
+    return monthKey;
+  }
+  const year = match[1];
+  const monthIndex = Number(match[2]) - 1;
+  if (monthIndex < 0 || monthIndex > 11) {
+    return monthKey;
+  }
+  return `${MONTHS_FR_FULL[monthIndex]} ${year}`;
+}
+
+/** The current UTC month as a "YYYY-MM" key (budgets are UTC-month scoped). */
+export function currentMonthKey(): string {
+  const now = new Date();
+  return `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}`;
+}
+
+/** Shifts a "YYYY-MM" month key by `delta` months (negative = past). */
+export function shiftMonthKey(monthKey: string, delta: number): string {
+  const match = /^(\d{4})-(\d{2})$/.exec(monthKey);
+  if (match === null) {
+    return monthKey;
+  }
+  const total = Number(match[1]) * 12 + (Number(match[2]) - 1) + delta;
+  const year = Math.floor(total / 12);
+  const month = (total % 12) + 1;
+  return `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}`;
+}
+
+/** Negative delta months from the current UTC month, as a "YYYY-MM" key. */
+export function monthsAgoKey(delta: number): string {
+  return shiftMonthKey(currentMonthKey(), -delta);
+}
+
+/** Positive delta months from the current UTC month, as a "YYYY-MM" key. */
+export function monthsAheadKey(delta: number): string {
+  return shiftMonthKey(currentMonthKey(), delta);
 }

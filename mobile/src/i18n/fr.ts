@@ -44,6 +44,7 @@ export const fr = {
 
   "home.welcome": "Bonjour",
   "home.transactionsLink": "Mes transactions",
+  "home.budgetsLink": "Mes budgets",
   "home.logout": "Déconnexion",
   "home.logoutAll": "Fermer toutes les sessions",
 
@@ -92,6 +93,39 @@ export const fr = {
   "transactionForm.validation.dateInvalid": "Date invalide (JJ/MM/AAAA)",
   "transactionForm.validation.noteTooLong": "La note ne doit pas dépasser 500 caractères",
 
+  "budgets.add": "Ajouter",
+  "budgets.emptyTitle": "Aucun budget",
+  "budgets.emptyHint": "Fixez une limite de dépenses pour ce mois.",
+  "budgets.total": "Toutes les dépenses",
+  "budgets.spent": "Dépensé",
+  "budgets.remaining": "Restant",
+  "budgets.state.ok": "OK",
+  "budgets.state.warning": "Attention",
+  "budgets.state.exceeded": "Dépassé",
+  "budgets.previousMonth": "Mois précédent",
+  "budgets.nextMonth": "Mois suivant",
+
+  "budgetForm.title.create": "Ajouter un budget",
+  "budgetForm.title.edit": "Modifier le budget",
+  "budgetForm.categoryLabel": "Catégorie",
+  "budgetForm.totalCategory": "Toutes les dépenses",
+  "budgetForm.monthLabel": "Mois",
+  "budgetForm.limitLabel": "Limite (TND)",
+  "budgetForm.limitHint": "Jusqu'à 3 décimales, ex. 500,000",
+  "budgetForm.thresholdLabel": "Seuil d'alerte (%)",
+  "budgetForm.thresholdHint": "Entre 1 et 100, vide = 80",
+  "budgetForm.submit.create": "Enregistrer le budget",
+  "budgetForm.submit.edit": "Enregistrer les modifications",
+  "budgetForm.delete": "Supprimer le budget",
+  "budgetForm.confirmDelete": "Confirmer la suppression ?",
+  "budgetForm.loadingBudget": "Chargement du budget…",
+  "budgetForm.readOnlyHint": "La catégorie et le mois ne peuvent pas être modifiés.",
+
+  "budgetForm.validation.limitRequired": "La limite est requise",
+  "budgetForm.validation.limitInvalid": "Montant invalide (maximum 3 décimales)",
+  "budgetForm.validation.limitTooLarge": "La limite est trop élevée",
+  "budgetForm.validation.thresholdInvalid": "Seuil invalide (nombre entier entre 1 et 100)",
+
   "errors.invalid_credentials": "E-mail ou mot de passe incorrect.",
   "errors.email_taken": "Un compte existe déjà avec cette adresse e-mail.",
   "errors.weak_password": "Mot de passe trop faible ou trop courant (12 caractères minimum).",
@@ -108,6 +142,7 @@ export const fr = {
   "errors.category_in_use": "Cette catégorie est utilisée par des transactions.",
   "errors.category_not_found": "Catégorie inconnue.",
   "errors.category_kind_mismatch": "Cette catégorie ne correspond pas au type choisi.",
+  "errors.budget_exists": "Un budget existe déjà pour cette catégorie et ce mois.",
   "errors.default": "Une erreur est survenue. Veuillez réessayer.",
 } as const;
 

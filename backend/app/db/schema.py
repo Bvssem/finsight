@@ -141,12 +141,39 @@ TRANSACTIONS_VALIDATOR: dict[str, Any] = {
     }
 }
 
+BUDGETS_VALIDATOR: dict[str, Any] = {
+    "$jsonSchema": {
+        "bsonType": "object",
+        "required": [
+            "user_id",
+            "category_id",
+            "month",
+            "amount_limit",
+            "alert_threshold",
+            "created_at",
+            "updated_at",
+            "version",
+        ],
+        "properties": {
+            "user_id": {"bsonType": "objectId"},
+            "category_id": {"bsonType": ["null", "objectId"]},
+            "month": {"bsonType": "string", "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$"},
+            "amount_limit": {"bsonType": "decimal"},
+            "alert_threshold": {"bsonType": "int", "minimum": 1, "maximum": 100},
+            "created_at": {"bsonType": "date"},
+            "updated_at": {"bsonType": "date"},
+            "version": {"bsonType": "int", "minimum": 1},
+        },
+    }
+}
+
 COLLECTION_VALIDATORS: dict[str, dict[str, Any]] = {
     "users": USERS_VALIDATOR,
     "refresh_tokens": REFRESH_TOKENS_VALIDATOR,
     "audit_logs": AUDIT_LOGS_VALIDATOR,
     "categories": CATEGORIES_VALIDATOR,
     "transactions": TRANSACTIONS_VALIDATOR,
+    "budgets": BUDGETS_VALIDATOR,
 }
 
 # (index keys, index options) per collection.
@@ -178,6 +205,13 @@ COLLECTION_INDEXES: dict[str, list[tuple[dict[str, int], dict[str, Any]]]] = {
         ),
         ({"user_id": 1, "category_id": 1}, {"name": "ix_transactions_user_category"}),
         ({"user_id": 1, "type": 1}, {"name": "ix_transactions_user_type"}),
+    ],
+    "budgets": [
+        (
+            {"user_id": 1, "month": 1, "category_id": 1},
+            {"unique": True, "name": "ux_budgets_user_month_category"},
+        ),
+        ({"user_id": 1, "category_id": 1}, {"name": "ix_budgets_user_category"}),
     ],
 }
 

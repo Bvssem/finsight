@@ -23,6 +23,7 @@ const CODE_TO_KEY: Record<string, FrKey> = {
   category_in_use: "errors.category_in_use",
   category_not_found: "errors.category_not_found",
   category_kind_mismatch: "errors.category_kind_mismatch",
+  budget_exists: "errors.budget_exists",
 };
 
 export function mapApiErrorToFrench(error: unknown): string {
