@@ -1,5 +1,15 @@
 /** Tests for the French date helpers. */
-import { formatDateFr, frDateToIso, isValidFrDate, monthLabelFr } from "../utils/dates";
+import {
+  currentMonthKey,
+  formatDateFr,
+  frDateToIso,
+  isValidFrDate,
+  monthLabelFr,
+  monthTitleFr,
+  monthsAheadKey,
+  monthsAgoKey,
+  shiftMonthKey,
+} from "../utils/dates";
 
 describe("isValidFrDate", () => {
   it("accepts real calendar dates in DD/MM/YYYY", () => {
@@ -63,5 +73,36 @@ describe("monthLabelFr", () => {
     expect(monthLabelFr("2026-00")).toBe("2026-00");
     expect(monthLabelFr("juillet")).toBe("juillet");
     expect(monthLabelFr("")).toBe("");
+  });
+});
+
+describe("month keys (budgets)", () => {
+  it("currentMonthKey returns the current UTC month as YYYY-MM", () => {
+    const now = new Date();
+    const expected = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}`;
+    expect(currentMonthKey()).toBe(expected);
+    expect(currentMonthKey()).toMatch(/^\d{4}-(0[1-9]|1[0-2])$/);
+  });
+
+  it("shiftMonthKey moves across month and year boundaries", () => {
+    expect(shiftMonthKey("2026-12", 1)).toBe("2027-01");
+    expect(shiftMonthKey("2027-01", -1)).toBe("2026-12");
+    expect(shiftMonthKey("2026-07", -7)).toBe("2025-12");
+    expect(shiftMonthKey("2026-07", 5)).toBe("2026-12");
+    expect(shiftMonthKey("2026-07", 0)).toBe("2026-07");
+  });
+
+  it("monthsAgoKey / monthsAheadKey are relative to the current month", () => {
+    expect(monthsAgoKey(0)).toBe(currentMonthKey());
+    expect(monthsAheadKey(0)).toBe(currentMonthKey());
+    expect(monthsAgoKey(2)).toBe(shiftMonthKey(currentMonthKey(), -2));
+    expect(monthsAheadKey(12)).toBe(shiftMonthKey(currentMonthKey(), 12));
+  });
+
+  it("monthTitleFr formats a full French month title", () => {
+    expect(monthTitleFr("2026-12")).toBe("décembre 2026");
+    expect(monthTitleFr("2027-01")).toBe("janvier 2027");
+    expect(monthTitleFr("2026-08")).toBe("août 2026");
+    expect(monthTitleFr("nope")).toBe("nope");
   });
 });

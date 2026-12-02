@@ -59,7 +59,7 @@ make test-mongo       # disposable local MongoDB for tests (downloads once)
 make test-backend     # pytest + coverage
 make test-mobile      # jest
 make lint             # ruff + black + eslint + tsc
-make run-api          # flask dev server (reads .env)
+make run-api           # flask dev server (reads .env)
 ```
 
 ## Repository layout
@@ -94,14 +94,14 @@ docker-compose.yml
 
 ## Test coverage
 
-- Backend: `pytest --cov=app --cov-fail-under=80` (currently 91% overall, services 90–98%).
+- Backend: `pytest --cov=app --cov-fail-under=80` (currently 95% overall, services 90–100%).
 - Mobile: Jest + React Native Testing Library (screens, store, API client refresh flow).
 
 ## Roadmap (8 sprints)
 
 1. ✅ Repo, docker-compose, Flask factory, auth hardening, audit log, Expo skeleton (login/register), CI
 2. ⬜ Users, entities, accounts, categories, seed; navigation, settings, theming
-3. ⬜ Transactions CRUD, budgets, analytics, dashboard charts
+3. ✅ Transactions CRUD, budgets, analytics, dashboard charts
 4. ⬜ CSV/Excel import (history + rollback), bank provider interface + sandbox
 5. ⬜ Receipt OCR (OpenCV + Tesseract), GridFS archive, matching, expense reports
 6. ⬜ Accounting (double-entry, assets, balance sheet, income statement, VAT), Excel/PDF exports

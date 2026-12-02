@@ -69,13 +69,13 @@ export function HomeScreen({ navigation }: { navigation: HomeNavigationProp }) {
               accessibilityRole="button"
               accessibilityLabel={label}
               accessibilityState={{ selected: active }}
-              style={[
-                styles.chip,
-                {
-                  backgroundColor: active ? colors.primary : colors.surface,
-                  borderColor: active ? colors.primary : colors.border,
-                },
-              ]}
+              style={
+                  styles.chip,
+                  {
+                    backgroundColor: active ? colors.primary : colors.surface,
+                    borderColor: active ? colors.primary : colors.border,
+                  },
+                ]}
             >
               <Text style={{ color: active ? colors.onPrimary : colors.text, fontSize: 13 }}>
                 {label}
@@ -122,12 +122,12 @@ export function HomeScreen({ navigation }: { navigation: HomeNavigationProp }) {
                 {t("dashboard.balance")}
               </Text>
               <Text
-                style={[
-                  styles.cardAmount,
-                  {
-                    color: Number(summary.totals.balance) < 0 ? colors.danger : colors.primary,
-                  },
-                ]}
+                style={
+                    styles.cardAmount,
+                    {
+                      color: Number(summary.totals.balance) < 0 ? colors.danger : colors.primary,
+                    },
+                  ]}
               >
                 {formatBalanceTnd(summary.totals.balance)}
               </Text>
@@ -220,6 +220,12 @@ export function HomeScreen({ navigation }: { navigation: HomeNavigationProp }) {
       <Button
         title={t("home.transactionsLink")}
         onPress={() => navigation.navigate("Transactions")}
+      />
+
+      <Button
+        title={t("home.budgetsLink")}
+        onPress={() => navigation.navigate("Budgets")}
+        variant="secondary"
       />
 
       <ErrorBanner message={error} />
