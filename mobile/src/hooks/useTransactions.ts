@@ -9,6 +9,7 @@ import {
   type TransactionFilters,
   type TransactionInput,
 } from "../api/transactions";
+import { BUDGET_KEYS } from "./useBudgets";
 import { STATS_KEYS } from "./useStats";
 
 export const TRANSACTION_KEYS = {
@@ -42,6 +43,7 @@ export function useCreateTransaction() {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: TRANSACTION_KEYS.all });
       void queryClient.invalidateQueries({ queryKey: STATS_KEYS.all });
+      void queryClient.invalidateQueries({ queryKey: BUDGET_KEYS.all });
     },
   });
 }
@@ -54,6 +56,7 @@ export function useUpdateTransaction() {
     onSuccess: (_data, variables) => {
       void queryClient.invalidateQueries({ queryKey: TRANSACTION_KEYS.all });
       void queryClient.invalidateQueries({ queryKey: STATS_KEYS.all });
+      void queryClient.invalidateQueries({ queryKey: BUDGET_KEYS.all });
       void queryClient.invalidateQueries({
         queryKey: TRANSACTION_KEYS.detail(variables.id),
       });
@@ -68,6 +71,7 @@ export function useDeleteTransaction() {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: TRANSACTION_KEYS.all });
       void queryClient.invalidateQueries({ queryKey: STATS_KEYS.all });
+      void queryClient.invalidateQueries({ queryKey: BUDGET_KEYS.all });
     },
   });
 }

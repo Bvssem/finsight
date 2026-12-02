@@ -238,3 +238,76 @@ export function toStatsSummary(dto: ApiStatsSummaryDto): StatsSummary {
     monthly: dto.monthly.map((point) => ({ ...point })),
   };
 }
+
+// ---------------------------------------------------------------------------
+// Budgets (Sprint 4)
+// ---------------------------------------------------------------------------
+
+export type BudgetState = "ok" | "warning" | "exceeded";
+
+export interface ApiBudgetDto {
+  id: string;
+  /** "YYYY-MM" calendar month. */
+  month: string;
+  category: ApiCategoryDto | null;
+  amount_limit: string;
+  alert_threshold: number;
+  spent: string;
+  remaining: string;
+  /** Spend-to-limit ratio, 4 decimals; may exceed 1 when overspent. */
+  percentage: number;
+  state: BudgetState;
+  created_at: string;
+  updated_at: string;
+  version: number;
+}
+
+/** camelCase application-side budget model (progress included). */
+export interface Budget {
+  id: string;
+  month: string;
+  category: Category | null;
+  amountLimit: string;
+  alertThreshold: number;
+  spent: string;
+  remaining: string;
+  percentage: number;
+  state: BudgetState;
+  createdAt: string;
+  updatedAt: string;
+  version: number;
+}
+
+export interface ApiBudgetListDto {
+  month: string;
+  items: ApiBudgetDto[];
+}
+
+export interface BudgetList {
+  month: string;
+  items: Budget[];
+}
+
+export function toBudget(dto: ApiBudgetDto): Budget {
+  return {
+    id: dto.id,
+    month: dto.month,
+    category: dto.category === null ? null : toCategory(dto.category),
+    amountLimit: dto.amount_limit,
+    alertThreshold: dto.alert_threshold,
+    spent: dto.spent,
+    remaining: dto.remaining,
+    percentage: dto.percentage,
+    state: dto.state,
+    createdAt: dto.created_at,
+    updatedAt: dto.updated_at,
+    version: dto.version,
+  };
+}
+
+export function toBudgetList(dto: ApiBudgetListDto): BudgetList {
+  return {
+    month: dto.month,
+    items: dto.items.map(toBudget),
+  };
+}

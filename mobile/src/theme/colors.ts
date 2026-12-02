@@ -13,6 +13,7 @@ export interface Palette {
   danger: string;
   onDanger: string;
   success: string;
+  warning: string;
 }
 
 export const lightPalette: Palette = {
@@ -28,6 +29,7 @@ export const lightPalette: Palette = {
   danger: "#DC2626",
   onDanger: "#FFFFFF",
   success: "#059669",
+  warning: "#D97706",
 };
 
 export const darkPalette: Palette = {
@@ -43,4 +45,5 @@ export const darkPalette: Palette = {
   danger: "#EF4444",
   onDanger: "#FFFFFF",
   success: "#10B981",
+  warning: "#F59E0B",
 };
