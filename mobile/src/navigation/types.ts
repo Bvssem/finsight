@@ -11,6 +11,9 @@ export type AppStackParamList = {
   Transactions: undefined;
   /** `transactionId` present means edit mode; absent means creation. */
   TransactionForm: { transactionId?: string } | undefined;
+  Budgets: undefined;
+  /** `budgetId` means edit mode; `month` seeds the create-form month stepper. */
+  BudgetForm: { budgetId?: string; month?: string } | undefined;
 };
 
 /** Navigation-only prop types (screens stay unit-testable without route props). */
@@ -28,3 +31,8 @@ export type TransactionFormScreenProps = NativeStackScreenProps<
   AppStackParamList,
   "TransactionForm"
 >;
+export type BudgetsNavigationProp = NativeStackScreenProps<
+  AppStackParamList,
+  "Budgets"
+>["navigation"];
+export type BudgetFormScreenProps = NativeStackScreenProps<AppStackParamList, "BudgetForm">;
