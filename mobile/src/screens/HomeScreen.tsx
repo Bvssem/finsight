@@ -70,12 +70,12 @@ export function HomeScreen({ navigation }: { navigation: HomeNavigationProp }) {
               accessibilityLabel={label}
               accessibilityState={{ selected: active }}
               style={[
-                  styles.chip,
-                  {
-                    backgroundColor: active ? colors.primary : colors.surface,
-                    borderColor: active ? colors.primary : colors.border,
-                  },
-                ]}
+                styles.chip,
+                {
+                  backgroundColor: active ? colors.primary : colors.surface,
+                  borderColor: active ? colors.primary : colors.border,
+                },
+              ]}
             >
               <Text style={{ color: active ? colors.onPrimary : colors.text, fontSize: 13 }}>
                 {label}
@@ -123,11 +123,11 @@ export function HomeScreen({ navigation }: { navigation: HomeNavigationProp }) {
               </Text>
               <Text
                 style={[
-                    styles.cardAmount,
-                    {
-                      color: Number(summary.totals.balance) < 0 ? colors.danger : colors.primary,
-                    },
-                  ]}
+                  styles.cardAmount,
+                  {
+                    color: Number(summary.totals.balance) < 0 ? colors.danger : colors.primary,
+                  },
+                ]}
               >
                 {formatBalanceTnd(summary.totals.balance)}
               </Text>
