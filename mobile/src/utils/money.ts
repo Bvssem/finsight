@@ -57,3 +57,29 @@ export function formatSignedTnd(amount: string | number, type: "income" | "expen
   const sign = type === "expense" ? "-" : "+";
   return `${sign}\u00A0${formatTnd(amount)}`;
 }
+
+/**
+ * Formats a ratio (0-1) as a French percentage with one decimal:
+ * 0.5882 -> "58,8 %" (comma separator, space before the % sign).
+ */
+export function formatPercentFr(ratio: number): string {
+  if (!Number.isFinite(ratio)) {
+    return "—";
+  }
+  return `${(ratio * 100).toFixed(1).replace(".", ",")}\u00A0%`;
+}
+
+/**
+ * Formats a balance (income minus expense) for the dashboard, prefixing a
+ * minus sign and a non-breaking space when negative: "- 35,751 TND".
+ */
+export function formatBalanceTnd(amount: string | number): string {
+  const value = typeof amount === "number" ? amount : Number(amount);
+  if (!Number.isFinite(value)) {
+    return "—";
+  }
+  if (value < 0) {
+    return `-\u00A0${formatTnd(-value)}`;
+  }
+  return formatTnd(value);
+}

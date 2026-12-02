@@ -43,11 +43,23 @@ export const fr = {
   "auth.validation.passwordMismatch": "Les mots de passe ne correspondent pas",
 
   "home.welcome": "Bonjour",
-  "home.dashboardPlaceholder":
-    "Votre tableau de bord analytique sera disponible au Sprint 3 (graphiques, tendances, filtres).",
   "home.transactionsLink": "Mes transactions",
   "home.logout": "Déconnexion",
   "home.logoutAll": "Fermer toutes les sessions",
+
+  "dashboard.period": "Période",
+  "dashboard.period.month1": "Ce mois",
+  "dashboard.period.month3": "3 mois",
+  "dashboard.period.month6": "6 mois",
+  "dashboard.period.month12": "12 mois",
+  "dashboard.income": "Revenus",
+  "dashboard.expenses": "Dépenses",
+  "dashboard.balance": "Solde",
+  "dashboard.expensesByCategory": "Dépenses par catégorie",
+  "dashboard.monthlyTrend": "Évolution mensuelle",
+  "dashboard.noExpenses": "Aucune dépense sur la période",
+  "dashboard.monthIncome": "Revenus",
+  "dashboard.monthExpense": "Dépenses",
 
   "transactions.title": "Transactions",
   "transactions.filter.all": "Toutes",

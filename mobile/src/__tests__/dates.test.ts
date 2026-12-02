@@ -1,5 +1,5 @@
 /** Tests for the French date helpers. */
-import { formatDateFr, frDateToIso, isValidFrDate } from "../utils/dates";
+import { formatDateFr, frDateToIso, isValidFrDate, monthLabelFr } from "../utils/dates";
 
 describe("isValidFrDate", () => {
   it("accepts real calendar dates in DD/MM/YYYY", () => {
@@ -47,5 +47,21 @@ describe("round trip", () => {
   it("DD/MM/YYYY -> ISO -> display", () => {
     const iso = frDateToIso("09/11/2026");
     expect(formatDateFr(iso)).toBe("9 nov. 2026");
+  });
+});
+
+describe("monthLabelFr", () => {
+  it("formats YYYY-MM keys with the French month and a two-digit year", () => {
+    expect(monthLabelFr("2026-07")).toBe("juil. 26");
+    expect(monthLabelFr("2026-01")).toBe("janv. 26");
+    expect(monthLabelFr("2027-12")).toBe("déc. 27");
+    expect(monthLabelFr("2026-09")).toBe("sept. 26");
+  });
+
+  it("returns the raw key for malformed or out-of-range input", () => {
+    expect(monthLabelFr("2026-13")).toBe("2026-13");
+    expect(monthLabelFr("2026-00")).toBe("2026-00");
+    expect(monthLabelFr("juillet")).toBe("juillet");
+    expect(monthLabelFr("")).toBe("");
   });
 });

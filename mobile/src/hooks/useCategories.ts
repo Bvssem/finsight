@@ -7,6 +7,7 @@ import {
   type CategoryInput,
 } from "../api/categories";
 import type { TransactionType } from "../api/types";
+import { STATS_KEYS } from "./useStats";
 
 export const CATEGORY_KEYS = {
   all: ["categories"] as const,
@@ -26,6 +27,7 @@ export function useCreateCategory() {
     mutationFn: (input: CategoryInput) => createCategory(input),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: CATEGORY_KEYS.all });
+      void queryClient.invalidateQueries({ queryKey: STATS_KEYS.all });
     },
   });
 }
@@ -36,6 +38,7 @@ export function useDeleteCategory() {
     mutationFn: (id: string) => deleteCategory(id),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: CATEGORY_KEYS.all });
+      void queryClient.invalidateQueries({ queryKey: STATS_KEYS.all });
     },
   });
 }

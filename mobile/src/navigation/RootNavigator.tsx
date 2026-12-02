@@ -27,7 +27,7 @@ function AuthNavigator() {
 function AppNavigator() {
   return (
     <AppStack.Navigator>
-      <AppStack.Screen name="Home" component={HomeScreen} options={{ title: "FinSight" }} />
+      <AppStack.Screen name="Home" component={HomeScreen} options={{ title: "Tableau de bord" }} />
       <AppStack.Screen
         name="Transactions"
         component={TransactionsScreen}

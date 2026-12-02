@@ -9,6 +9,7 @@ import {
   type TransactionFilters,
   type TransactionInput,
 } from "../api/transactions";
+import { STATS_KEYS } from "./useStats";
 
 export const TRANSACTION_KEYS = {
   all: ["transactions"] as const,
@@ -40,6 +41,7 @@ export function useCreateTransaction() {
     mutationFn: (input: TransactionInput) => createTransaction(input),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: TRANSACTION_KEYS.all });
+      void queryClient.invalidateQueries({ queryKey: STATS_KEYS.all });
     },
   });
 }
@@ -51,6 +53,7 @@ export function useUpdateTransaction() {
       updateTransaction(id, changes),
     onSuccess: (_data, variables) => {
       void queryClient.invalidateQueries({ queryKey: TRANSACTION_KEYS.all });
+      void queryClient.invalidateQueries({ queryKey: STATS_KEYS.all });
       void queryClient.invalidateQueries({
         queryKey: TRANSACTION_KEYS.detail(variables.id),
       });
@@ -64,6 +67,7 @@ export function useDeleteTransaction() {
     mutationFn: (id: string) => deleteTransaction(id),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: TRANSACTION_KEYS.all });
+      void queryClient.invalidateQueries({ queryKey: STATS_KEYS.all });
     },
   });
 }

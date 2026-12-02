@@ -106,6 +106,9 @@ class BaseConfig:
         self.TRANSACTIONS_DEFAULT_PAGE_SIZE = _env_int("TRANSACTIONS_DEFAULT_PAGE_SIZE", 20)
         self.TRANSACTIONS_MAX_PAGE_SIZE = _env_int("TRANSACTIONS_MAX_PAGE_SIZE", 100)
 
+        # Statistics: dashboard window (months, matching StatsQuery bounds)
+        self.STATS_MAX_MONTHS = _env_int("STATS_MAX_MONTHS", 12)
+
     def validate(self) -> None:
         """Refuse to start when security-critical settings are missing or weak."""
         secret = self.JWT_SECRET_KEY
