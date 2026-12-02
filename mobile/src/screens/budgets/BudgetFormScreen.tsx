@@ -227,7 +227,7 @@ function BudgetForm(props: FormProps) {
                     accessibilityRole="button"
                     accessibilityLabel={t("budgetForm.totalCategory")}
                     accessibilityState={{ selected: value === "" }}
-                    style={
+                    style={[
                       styles.categoryChip,
                       {
                         backgroundColor: value === "" ? colors.primaryMuted : colors.surface,
@@ -248,7 +248,7 @@ function BudgetForm(props: FormProps) {
                         accessibilityRole="button"
                         accessibilityLabel={category.name}
                         accessibilityState={{ selected: active }}
-                        style={
+                        style={[
                           styles.categoryChip,
                           {
                             backgroundColor: active ? colors.primaryMuted : colors.surface,
