@@ -69,7 +69,7 @@ export function HomeScreen({ navigation }: { navigation: HomeNavigationProp }) {
               accessibilityRole="button"
               accessibilityLabel={label}
               accessibilityState={{ selected: active }}
-              style={
+              style={[
                   styles.chip,
                   {
                     backgroundColor: active ? colors.primary : colors.surface,
@@ -122,7 +122,7 @@ export function HomeScreen({ navigation }: { navigation: HomeNavigationProp }) {
                 {t("dashboard.balance")}
               </Text>
               <Text
-                style={
+                style={[
                     styles.cardAmount,
                     {
                       color: Number(summary.totals.balance) < 0 ? colors.danger : colors.primary,

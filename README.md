@@ -59,7 +59,7 @@ make test-mongo       # disposable local MongoDB for tests (downloads once)
 make test-backend     # pytest + coverage
 make test-mobile      # jest
 make lint             # ruff + black + eslint + tsc
-make run-api           # flask dev server (reads .env)
+make run-api          # flask dev server (reads .env)
 ```
 
 ## Repository layout
