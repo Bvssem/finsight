@@ -158,3 +158,83 @@ export function toTransactionList(dto: ApiTransactionListDto): TransactionList {
     totalPages: dto.total_pages,
   };
 }
+
+// ---------------------------------------------------------------------------
+// Statistics (Sprint 3)
+// ---------------------------------------------------------------------------
+
+export interface ApiCategoryBucketDto {
+  category_id: string | null;
+  name: string;
+  color: string;
+  total: string;
+  count: number;
+  share: number;
+}
+
+export interface ApiMonthlyPointDto {
+  month: string;
+  income: string;
+  expense: string;
+  balance: string;
+}
+
+export interface ApiStatsSummaryDto {
+  currency: string;
+  months: number;
+  period: { date_from: string; date_to: string };
+  totals: { income: string; expense: string; balance: string };
+  by_category: { expense: ApiCategoryBucketDto[]; income: ApiCategoryBucketDto[] };
+  monthly: ApiMonthlyPointDto[];
+}
+
+/** camelCase application-side models for the dashboard. */
+export interface CategoryBucket {
+  categoryId: string | null;
+  name: string;
+  color: string;
+  total: string;
+  count: number;
+  share: number;
+}
+
+export interface MonthlyPoint {
+  month: string;
+  income: string;
+  expense: string;
+  balance: string;
+}
+
+export interface StatsSummary {
+  currency: string;
+  months: number;
+  period: { dateFrom: string; dateTo: string };
+  totals: { income: string; expense: string; balance: string };
+  byCategory: { expense: CategoryBucket[]; income: CategoryBucket[] };
+  monthly: MonthlyPoint[];
+}
+
+function toCategoryBucket(dto: ApiCategoryBucketDto): CategoryBucket {
+  return {
+    categoryId: dto.category_id,
+    name: dto.name,
+    color: dto.color,
+    total: dto.total,
+    count: dto.count,
+    share: dto.share,
+  };
+}
+
+export function toStatsSummary(dto: ApiStatsSummaryDto): StatsSummary {
+  return {
+    currency: dto.currency,
+    months: dto.months,
+    period: { dateFrom: dto.period.date_from, dateTo: dto.period.date_to },
+    totals: { ...dto.totals },
+    byCategory: {
+      expense: dto.by_category.expense.map(toCategoryBucket),
+      income: dto.by_category.income.map(toCategoryBucket),
+    },
+    monthly: dto.monthly.map((point) => ({ ...point })),
+  };
+}
