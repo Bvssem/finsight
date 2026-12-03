@@ -125,6 +125,13 @@ class BaseConfig:
         # Bank sandbox sync (Sprint 5): months of history a sync fetches.
         self.BANK_SYNC_MONTHS = _env_int("BANK_SYNC_MONTHS", 3)
 
+        # Receipt OCR (Sprint 6): Tesseract language (falls back to eng when
+        # the traineddata file is missing) and the matching tolerance, i.e.
+        # how many days around the receipt date a candidate transaction may
+        # sit to be suggested as a match.
+        self.OCR_LANGUAGE = _env_str("OCR_LANGUAGE", "fra")
+        self.OCR_MATCH_DAYS = _env_int("OCR_MATCH_DAYS", 3)
+
     def validate(self) -> None:
         """Refuse to start when security-critical settings are missing or weak."""
         secret = self.JWT_SECRET_KEY

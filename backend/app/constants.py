@@ -52,6 +52,10 @@ class AuditAction(StrEnum):
     BANK_SYNC = "bank.sync"
     DOCUMENT_UPLOAD = "document.upload"
     DOCUMENT_DELETE = "document.delete"
+    # Receipt OCR / reports (Sprint 6)
+    DOCUMENT_SCAN = "document.scan"
+    DOCUMENT_ATTACH = "document.attach"
+    REPORT_EXPORT = "report.export"
     ROLE_CHANGE = "admin.role_change"
     USER_DISABLED = "admin.user_disabled"
     USER_ENABLED = "admin.user_enabled"
@@ -116,6 +120,9 @@ class ErrorCode:
     BANK_SYNC_EMPTY = "bank_sync_empty"
     DOCUMENT_INVALID_TYPE = "document_invalid_type"
     DOCUMENT_TOO_LARGE = "document_too_large"
+    # Receipt OCR / reports (Sprint 6)
+    OCR_UNAVAILABLE = "ocr_unavailable"
+    OCR_UNSUPPORTED_TYPE = "ocr_unsupported_type"
 
 
 #: Entity kinds: the app separates personal and professional finances.
