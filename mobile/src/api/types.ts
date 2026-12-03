@@ -591,3 +591,110 @@ export interface ExpenseReport {
   categories: ReportCategoryLine[];
   generatedAt: string;
 }
+
+// --- Accounting (Sprint 7) --------------------------------------------------
+
+export type LedgerAccountType = "asset" | "liability" | "equity" | "income" | "expense";
+
+export interface LedgerAccount {
+  id: string;
+  code: string;
+  name: string;
+  type: LedgerAccountType;
+}
+
+export interface JournalLine {
+  accountId: string;
+  code: string;
+  name: string;
+  label: string | null;
+  debit: string;
+  credit: string;
+  vatRate: number | null;
+  vatAmount: string | null;
+}
+
+export interface JournalEntry {
+  id: string;
+  date: string;
+  reference: string | null;
+  note: string | null;
+  lines: JournalLine[];
+  total: string;
+  createdAt: string;
+  version: number;
+}
+
+export interface StatementLine {
+  code: string;
+  name: string;
+  balance: string;
+}
+
+export interface BalanceSheet {
+  month: string;
+  monthTitle: string;
+  currency: string;
+  period: { dateFrom: string; dateTo: string };
+  assets: StatementLine[];
+  liabilities: StatementLine[];
+  equity: StatementLine[];
+  result: { income: string; expenses: string; net: string };
+  totals: {
+    assets: string;
+    liabilities: string;
+    equity: string;
+    liabilitiesAndEquity: string;
+  };
+  balanced: boolean;
+}
+
+export interface IncomeStatement {
+  year: number;
+  currency: string;
+  period: { dateFrom: string; dateTo: string };
+  income: StatementLine[];
+  expenses: StatementLine[];
+  totals: { income: string; expenses: string; net: string };
+}
+
+export interface VatRateLine {
+  rate: number;
+  baseCollected: string;
+  vatCollected: string;
+  baseDeductible: string;
+  vatDeductible: string;
+}
+
+export interface VatQuarterLine {
+  quarter: number;
+  collected: string;
+  deductible: string;
+  payable: string;
+}
+
+export interface VatSummary {
+  year: number;
+  currency: string;
+  period: { dateFrom: string; dateTo: string };
+  rates: VatRateLine[];
+  quarters: VatQuarterLine[];
+  totals: { collected: string; deductible: string; payable: string };
+}
+
+// --- Assets (Sprint 7) --------------------------------------------------------
+
+export interface Asset {
+  id: string;
+  name: string;
+  description: string | null;
+  purchaseValue: string;
+  salvageValue: string;
+  purchaseDate: string;
+  usefulYears: number;
+  annualDepreciation: string;
+  accumulatedDepreciation: string;
+  bookValue: string;
+  createdAt: string;
+  version: number;
+}
