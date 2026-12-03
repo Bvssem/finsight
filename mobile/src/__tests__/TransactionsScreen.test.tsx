@@ -41,6 +41,7 @@ const sampleTransaction: TransactionList["items"][number] = {
     version: 1,
   },
   note: "Courses Monoprix",
+  account: null,
   date: "2026-12-01T00:00:00Z",
   createdAt: "2026-12-01T10:00:00Z",
   version: 1,

@@ -132,8 +132,11 @@ TRANSACTIONS_VALIDATOR: dict[str, Any] = {
             "amount": {"bsonType": "decimal"},
             "currency": {"enum": ["TND"]},
             "category_id": {"bsonType": ["null", "objectId"]},
+            "account_id": {"bsonType": ["null", "objectId"]},
             "note": {"bsonType": ["null", "string"], "maxLength": 500},
             "date": {"bsonType": "date"},
+            "import_id": {"bsonType": "objectId"},
+            "external_id": {"bsonType": "string", "maxLength": 100},
             "created_at": {"bsonType": "date"},
             "updated_at": {"bsonType": "date"},
             "version": {"bsonType": "int", "minimum": 1},
@@ -167,6 +170,131 @@ BUDGETS_VALIDATOR: dict[str, Any] = {
     }
 }
 
+ENTITIES_VALIDATOR: dict[str, Any] = {
+    "$jsonSchema": {
+        "bsonType": "object",
+        "required": [
+            "user_id",
+            "name",
+            "kind",
+            "created_at",
+            "updated_at",
+            "version",
+        ],
+        "properties": {
+            "user_id": {"bsonType": "objectId"},
+            "name": {"bsonType": "string", "minLength": 1, "maxLength": 50},
+            "kind": {"enum": ["personal", "professional"]},
+            "created_at": {"bsonType": "date"},
+            "updated_at": {"bsonType": "date"},
+            "version": {"bsonType": "int", "minimum": 1},
+        },
+    }
+}
+
+ACCOUNTS_VALIDATOR: dict[str, Any] = {
+    "$jsonSchema": {
+        "bsonType": "object",
+        "required": [
+            "user_id",
+            "name",
+            "type",
+            "currency",
+            "entity_id",
+            "opening_balance",
+            "archived",
+            "created_at",
+            "updated_at",
+            "version",
+        ],
+        "properties": {
+            "user_id": {"bsonType": "objectId"},
+            "name": {"bsonType": "string", "minLength": 1, "maxLength": 50},
+            "type": {"enum": ["cash", "bank", "card", "savings"]},
+            "currency": {"enum": ["TND"]},
+            "entity_id": {"bsonType": ["null", "objectId"]},
+            "opening_balance": {"bsonType": "decimal"},
+            "archived": {"bsonType": "bool"},
+            "created_at": {"bsonType": "date"},
+            "updated_at": {"bsonType": "date"},
+            "version": {"bsonType": "int", "minimum": 1},
+        },
+    }
+}
+
+IMPORTS_VALIDATOR: dict[str, Any] = {
+    "$jsonSchema": {
+        "bsonType": "object",
+        "required": [
+            "user_id",
+            "source",
+            "filename",
+            "status",
+            "counts",
+            "created_at",
+            "updated_at",
+            "version",
+        ],
+        "properties": {
+            "user_id": {"bsonType": "objectId"},
+            "source": {"enum": ["csv", "excel", "bank_sandbox"]},
+            "filename": {"bsonType": "string", "minLength": 1, "maxLength": 120},
+            "account_id": {"bsonType": ["null", "objectId"]},
+            "account": {"bsonType": ["object", "null"]},
+            "status": {"enum": ["completed", "failed", "rolled_back"]},
+            "counts": {
+                "bsonType": "object",
+                "required": ["rows", "imported", "skipped"],
+                "properties": {
+                    "rows": {"bsonType": "int", "minimum": 0},
+                    "imported": {"bsonType": "int", "minimum": 0},
+                    "skipped": {"bsonType": "int", "minimum": 0},
+                },
+            },
+            "row_errors": {
+                "bsonType": "array",
+                "items": {
+                    "bsonType": "object",
+                    "required": ["row", "message"],
+                    "properties": {
+                        "row": {"bsonType": "int", "minimum": 2},
+                        "field": {"bsonType": ["null", "string"], "maxLength": 40},
+                        "message": {"bsonType": "string", "maxLength": 300},
+                    },
+                },
+            },
+            "created_at": {"bsonType": "date"},
+            "updated_at": {"bsonType": "date"},
+            "version": {"bsonType": "int", "minimum": 1},
+        },
+    }
+}
+
+BANK_LINKS_VALIDATOR: dict[str, Any] = {
+    "$jsonSchema": {
+        "bsonType": "object",
+        "required": [
+            "user_id",
+            "provider",
+            "account_id",
+            "external_ref",
+            "created_at",
+            "updated_at",
+            "version",
+        ],
+        "properties": {
+            "user_id": {"bsonType": "objectId"},
+            "provider": {"bsonType": "string", "minLength": 1, "maxLength": 32},
+            "account_id": {"bsonType": "objectId"},
+            "external_ref": {"bsonType": "string", "minLength": 1, "maxLength": 64},
+            "last_synced_at": {"bsonType": ["null", "date"]},
+            "created_at": {"bsonType": "date"},
+            "updated_at": {"bsonType": "date"},
+            "version": {"bsonType": "int", "minimum": 1},
+        },
+    }
+}
+
 COLLECTION_VALIDATORS: dict[str, dict[str, Any]] = {
     "users": USERS_VALIDATOR,
     "refresh_tokens": REFRESH_TOKENS_VALIDATOR,
@@ -174,6 +302,10 @@ COLLECTION_VALIDATORS: dict[str, dict[str, Any]] = {
     "categories": CATEGORIES_VALIDATOR,
     "transactions": TRANSACTIONS_VALIDATOR,
     "budgets": BUDGETS_VALIDATOR,
+    "entities": ENTITIES_VALIDATOR,
+    "accounts": ACCOUNTS_VALIDATOR,
+    "imports": IMPORTS_VALIDATOR,
+    "bank_links": BANK_LINKS_VALIDATOR,
 }
 
 # (index keys, index options) per collection.
@@ -205,6 +337,12 @@ COLLECTION_INDEXES: dict[str, list[tuple[dict[str, int], dict[str, Any]]]] = {
         ),
         ({"user_id": 1, "category_id": 1}, {"name": "ix_transactions_user_category"}),
         ({"user_id": 1, "type": 1}, {"name": "ix_transactions_user_type"}),
+        ({"user_id": 1, "account_id": 1}, {"name": "ix_transactions_user_account"}),
+        ({"user_id": 1, "import_id": 1}, {"name": "ix_transactions_user_import", "sparse": True}),
+        (
+            {"user_id": 1, "external_id": 1},
+            {"name": "ix_transactions_user_external", "sparse": True},
+        ),
     ],
     "budgets": [
         (
@@ -212,6 +350,23 @@ COLLECTION_INDEXES: dict[str, list[tuple[dict[str, int], dict[str, Any]]]] = {
             {"unique": True, "name": "ux_budgets_user_month_category"},
         ),
         ({"user_id": 1, "category_id": 1}, {"name": "ix_budgets_user_category"}),
+    ],
+    "entities": [
+        ({"user_id": 1, "name": 1}, {"unique": True, "name": "ux_entities_user_name"}),
+    ],
+    "imports": [
+        ({"user_id": 1, "created_at": -1}, {"name": "ix_imports_user_created"}),
+    ],
+    "bank_links": [
+        (
+            {"user_id": 1, "provider": 1, "account_id": 1},
+            {"unique": True, "name": "ux_bank_links_user_provider_account"},
+        ),
+    ],
+    "accounts": [
+        ({"user_id": 1, "name": 1}, {"unique": True, "name": "ux_accounts_user_name"}),
+        ({"user_id": 1, "entity_id": 1}, {"name": "ix_accounts_user_entity"}),
+        ({"user_id": 1, "archived": 1}, {"name": "ix_accounts_user_archived"}),
     ],
 }
 
@@ -231,3 +386,10 @@ def ensure_schema(db: Database) -> None:
         collection = db[name]
         for keys, options in indexes:
             collection.create_index(list(keys.items()), **options)
+
+    # GridFS bucket (documents/receipts). The bucket itself is created lazily
+    # by the driver; here we only ensure the IDOR lookup index exists. JSON
+    # schema validators do not apply to GridFS system collections.
+    db["fs.files"].create_index(
+        [("metadata.user_id", 1), ("uploadDate", -1)], name="ix_fs_files_user_date"
+    )

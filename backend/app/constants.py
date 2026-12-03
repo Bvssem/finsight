@@ -36,6 +36,22 @@ class AuditAction(StrEnum):
     BUDGET_CREATE = "budget.create"
     BUDGET_UPDATE = "budget.update"
     BUDGET_DELETE = "budget.delete"
+    USER_UPDATE = "user.update"
+    USER_PASSWORD_CHANGE = "user.password_change"
+    ENTITY_CREATE = "entity.create"
+    ENTITY_UPDATE = "entity.update"
+    ENTITY_DELETE = "entity.delete"
+    ACCOUNT_CREATE = "account.create"
+    ACCOUNT_UPDATE = "account.update"
+    ACCOUNT_DELETE = "account.delete"
+    # Imports / bank sync / documents (Sprint 5)
+    IMPORT_CREATE = "import.create"
+    IMPORT_ROLLBACK = "import.rollback"
+    BANK_LINK = "bank.link"
+    BANK_UNLINK = "bank.unlink"
+    BANK_SYNC = "bank.sync"
+    DOCUMENT_UPLOAD = "document.upload"
+    DOCUMENT_DELETE = "document.delete"
     ROLE_CHANGE = "admin.role_change"
     USER_DISABLED = "admin.user_disabled"
     USER_ENABLED = "admin.user_enabled"
@@ -78,6 +94,35 @@ class ErrorCode:
     CATEGORY_KIND_MISMATCH = "category_kind_mismatch"
     # Budgets (Sprint 4)
     BUDGET_EXISTS = "budget_exists"
+    # Users / entities / accounts (Sprint 2 extension)
+    CURRENT_PASSWORD_INVALID = "current_password_invalid"
+    ENTITY_NAME_TAKEN = "entity_name_taken"
+    ENTITY_IN_USE = "entity_in_use"
+    ENTITY_NOT_FOUND = "entity_not_found"
+    ACCOUNT_NAME_TAKEN = "account_name_taken"
+    ACCOUNT_IN_USE = "account_in_use"
+    ACCOUNT_NOT_FOUND = "account_not_found"
+    ACCOUNT_ARCHIVED = "account_archived"
+    # Imports / bank sync / documents (Sprint 5)
+    IMPORT_INVALID_FILE = "import_invalid_file"
+    IMPORT_FILE_TOO_LARGE = "import_file_too_large"
+    IMPORT_EMPTY = "import_empty"
+    IMPORT_TOO_MANY_ROWS = "import_too_many_rows"
+    IMPORT_ROW_ERRORS = "import_row_errors"
+    IMPORT_NOT_ROLLABLE = "import_not_rollable"
+    IMPORT_ALREADY_ROLLED_BACK = "import_already_rolled_back"
+    BANK_PROVIDER_UNKNOWN = "bank_provider_unknown"
+    BANK_LINK_EXISTS = "bank_link_exists"
+    BANK_SYNC_EMPTY = "bank_sync_empty"
+    DOCUMENT_INVALID_TYPE = "document_invalid_type"
+    DOCUMENT_TOO_LARGE = "document_too_large"
+
+
+#: Entity kinds: the app separates personal and professional finances.
+ENTITY_KINDS: tuple[str, ...] = ("personal", "professional")
+
+#: Account types (French UI labels live in the mobile app).
+ACCOUNT_TYPES: tuple[str, ...] = ("cash", "bank", "card", "savings")
 
 
 #: Budget month window (relative to the current UTC month): how far in the

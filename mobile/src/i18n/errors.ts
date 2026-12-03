@@ -24,6 +24,21 @@ const CODE_TO_KEY: Record<string, FrKey> = {
   category_not_found: "errors.category_not_found",
   category_kind_mismatch: "errors.category_kind_mismatch",
   budget_exists: "errors.budget_exists",
+  current_password_invalid: "errors.current_password_invalid",
+  entity_name_taken: "errors.entity_name_taken",
+  entity_in_use: "errors.entity_in_use",
+  entity_not_found: "errors.entity_not_found",
+  account_name_taken: "errors.account_name_taken",
+  account_in_use: "errors.account_in_use",
+  account_not_found: "errors.account_not_found",
+  account_archived: "errors.account_archived",
+  import_invalid_file: "imports.error.import_invalid_file",
+  import_file_too_large: "imports.error.import_file_too_large",
+  import_already_rolled_back: "imports.error.import_already_rolled_back",
+  bank_link_exists: "bank.error.bank_link_exists",
+  bank_provider_unknown: "bank.error.bank_provider_unknown",
+  document_invalid_type: "errors.default",
+  document_too_large: "errors.default",
 };
 
 export function mapApiErrorToFrench(error: unknown): string {

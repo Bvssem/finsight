@@ -54,6 +54,7 @@ const existingTransaction: Transaction = {
   amount: "75.250",
   currency: "TND",
   category: categories[0],
+  account: null,
   note: "Pharmacie",
   date: "2026-11-20T00:00:00Z",
   createdAt: "2026-11-20T09:00:00Z",
@@ -151,6 +152,7 @@ describe("TransactionFormScreen (create mode)", () => {
         type: "expense",
         amount: "12.500",
         categoryId: "cat-food",
+        accountId: null,
         note: "Courses Monoprix",
         date: "2026-12-01T00:00:00Z",
       });
@@ -212,6 +214,7 @@ describe("TransactionFormScreen (edit mode)", () => {
         type: "expense",
         amount: "80.000",
         categoryId: "cat-food",
+        accountId: null,
         note: "Pharmacie",
         date: "2026-11-20T00:00:00Z",
       });

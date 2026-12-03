@@ -14,6 +14,7 @@ export interface TransactionFilters {
   pageSize?: number;
   type?: TransactionType;
   categoryId?: string;
+  accountId?: string;
   dateFrom?: string;
   dateTo?: string;
 }
@@ -23,6 +24,8 @@ export interface TransactionInput {
   /** TND amount with exactly 3 decimals, dot separator (e.g. "125.500"). */
   amount: string;
   categoryId?: string | null;
+  /** Account to link (null/undefined = unassigned). */
+  accountId?: string | null;
   note?: string | null;
   /** ISO 8601 date-time, e.g. "2026-12-01T00:00:00Z". */
   date: string;
@@ -41,6 +44,9 @@ function buildQuery(filters: TransactionFilters): string {
   }
   if (filters.categoryId !== undefined && filters.categoryId !== "") {
     params.set("category_id", filters.categoryId);
+  }
+  if (filters.accountId !== undefined && filters.accountId !== "") {
+    params.set("account_id", filters.accountId);
   }
   if (filters.dateFrom !== undefined) {
     params.set("date_from", filters.dateFrom);
@@ -67,6 +73,7 @@ export function createTransaction(input: TransactionInput): Promise<Transaction>
     type: input.type,
     amount: input.amount,
     category_id: input.categoryId ?? null,
+    account_id: input.accountId ?? null,
     note: input.note ?? null,
     date: input.date,
   }).then(toTransaction);
@@ -80,6 +87,7 @@ export function updateTransaction(
     ...(changes.type !== undefined ? { type: changes.type } : {}),
     ...(changes.amount !== undefined ? { amount: changes.amount } : {}),
     ...(changes.categoryId !== undefined ? { category_id: changes.categoryId ?? null } : {}),
+    ...(changes.accountId !== undefined ? { account_id: changes.accountId ?? null } : {}),
     ...(changes.note !== undefined ? { note: changes.note } : {}),
     ...(changes.date !== undefined ? { date: changes.date } : {}),
   }).then(toTransaction);

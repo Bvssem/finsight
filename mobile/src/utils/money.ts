@@ -34,6 +34,26 @@ export function toApiAmount(value: number): string {
   return value.toFixed(3);
 }
 
+/**
+ * Parses a SIGNED user input (opening balances) into a number, accepting the
+ * French decimal comma or a dot. Unlike `parseAmountInput`, zero and negative
+ * values are valid (overdrafts); at most 3 decimals, never rounded silently.
+ */
+export function parseSignedAmountInput(raw: string): number | null {
+  const cleaned = raw.trim().replace(",", ".");
+  if (cleaned === "") {
+    return null;
+  }
+  if (!/^-?\d{1,9}(\.\d{1,3})?$/.test(cleaned)) {
+    return null;
+  }
+  const value = Number(cleaned);
+  if (!Number.isFinite(value) || Math.abs(value) > MAX_AMOUNT) {
+    return null;
+  }
+  return value;
+}
+
 /** Non-breaking space used as the French thousands separator. */
 const NBSP = "\u00A0";
 

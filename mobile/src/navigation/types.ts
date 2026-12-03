@@ -1,4 +1,6 @@
-/** Navigation types for the root stacks. */
+/** Navigation types for the root stack, main tabs and auth stack. */
+import type { BottomTabScreenProps } from "@react-navigation/bottom-tabs";
+import type { CompositeScreenProps } from "@react-navigation/native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 
 export type AuthStackParamList = {
@@ -6,14 +8,30 @@ export type AuthStackParamList = {
   Register: undefined;
 };
 
-export type AppStackParamList = {
+/** Bottom tabs shown once authenticated. */
+export type MainTabsParamList = {
   Home: undefined;
+  Transactions: undefined;
+  Accounts: undefined;
+  Budgets: undefined;
+  Settings: undefined;
+};
+
+export type AppStackParamList = {
+  MainTabs: undefined;
   Transactions: undefined;
   /** `transactionId` present means edit mode; absent means creation. */
   TransactionForm: { transactionId?: string } | undefined;
   Budgets: undefined;
   /** `budgetId` means edit mode; `month` seeds the create-form month stepper. */
   BudgetForm: { budgetId?: string; month?: string } | undefined;
+  /** `accountId` means edit mode. */
+  AccountForm: { accountId?: string } | undefined;
+  Entities: undefined;
+  /** CSV/Excel import history + rollback (Sprint 5). */
+  Imports: undefined;
+  /** Bank connections: link, sync, unlink (Sprint 5). */
+  Bank: undefined;
 };
 
 /** Navigation-only prop types (screens stay unit-testable without route props). */
@@ -22,17 +40,31 @@ export type RegisterNavigationProp = NativeStackScreenProps<
   AuthStackParamList,
   "Register"
 >["navigation"];
-export type HomeNavigationProp = NativeStackScreenProps<AppStackParamList, "Home">["navigation"];
-export type TransactionsNavigationProp = NativeStackScreenProps<
-  AppStackParamList,
-  "Transactions"
+
+/** A tab screen can navigate within the tabs AND push stack screens. */
+type TabAndStack<Route extends keyof MainTabsParamList> = CompositeScreenProps<
+  BottomTabScreenProps<MainTabsParamList, Route>,
+  NativeStackScreenProps<AppStackParamList>
 >["navigation"];
+
+export type HomeNavigationProp = TabAndStack<"Home">;
+export type TransactionsNavigationProp = TabAndStack<"Transactions">;
+export type BudgetsNavigationProp = TabAndStack<"Budgets">;
+export type AccountsNavigationProp = TabAndStack<"Accounts">;
+export type SettingsNavigationProp = TabAndStack<"Settings">;
+export type EntitiesNavigationProp = NativeStackScreenProps<
+  AppStackParamList,
+  "Entities"
+>["navigation"];
+export type ImportsNavigationProp = NativeStackScreenProps<
+  AppStackParamList,
+  "Imports"
+>["navigation"];
+export type BankNavigationProp = NativeStackScreenProps<AppStackParamList, "Bank">["navigation"];
+
 export type TransactionFormScreenProps = NativeStackScreenProps<
   AppStackParamList,
   "TransactionForm"
 >;
-export type BudgetsNavigationProp = NativeStackScreenProps<
-  AppStackParamList,
-  "Budgets"
->["navigation"];
 export type BudgetFormScreenProps = NativeStackScreenProps<AppStackParamList, "BudgetForm">;
+export type AccountFormScreenProps = NativeStackScreenProps<AppStackParamList, "AccountForm">;

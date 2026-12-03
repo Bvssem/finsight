@@ -98,6 +98,7 @@ export function TransactionsScreen({ navigation }: { navigation: TransactionsNav
                 <Text style={[styles.rowSubtitle, { color: colors.textMuted }]}>
                   {formatDateFr(item.date)}
                   {item.note !== null && item.category !== null ? ` · ${item.category.name}` : ""}
+                  {item.account !== null ? ` · ${item.account.name}` : ""}
                 </Text>
               </View>
               <Text

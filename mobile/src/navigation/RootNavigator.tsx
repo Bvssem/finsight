@@ -1,5 +1,6 @@
-/** Root navigator: switches between auth and app stacks based on session state. */
+/** Root navigator: auth stack or (main tabs + modal forms) by session state. */
 import { DarkTheme, DefaultTheme, NavigationContainer } from "@react-navigation/native";
+import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { useEffect } from "react";
 import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
@@ -12,10 +13,22 @@ import { TransactionsScreen } from "../screens/transactions/TransactionsScreen";
 import { TransactionFormScreen } from "../screens/transactions/TransactionFormScreen";
 import { BudgetsScreen } from "../screens/budgets/BudgetsScreen";
 import { BudgetFormScreen } from "../screens/budgets/BudgetFormScreen";
-import type { AppStackParamList, AuthStackParamList } from "./types";
+import { AccountsScreen } from "../screens/accounts/AccountsScreen";
+import { AccountFormScreen } from "../screens/accounts/AccountFormScreen";
+import { EntitiesScreen } from "../screens/entities/EntitiesScreen";
+import { ImportsScreen } from "../screens/imports/ImportsScreen";
+import { BankScreen } from "../screens/bank/BankScreen";
+import { SettingsScreen } from "../screens/settings/SettingsScreen";
+import { t } from "../i18n/fr";
+import type {
+  AppStackParamList,
+  AuthStackParamList,
+  MainTabsParamList,
+} from "./types";
 
 const AuthStack = createNativeStackNavigator<AuthStackParamList>();
 const AppStack = createNativeStackNavigator<AppStackParamList>();
+const MainTabs = createBottomTabNavigator<MainTabsParamList>();
 
 function AuthNavigator() {
   return (
@@ -26,14 +39,25 @@ function AuthNavigator() {
   );
 }
 
+function TabsNavigator() {
+  return (
+    <MainTabs.Navigator screenOptions={{ headerShown: false }}>
+      <MainTabs.Screen name="Home" component={HomeScreen} />
+      <MainTabs.Screen name="Transactions" component={TransactionsScreen} />
+      <MainTabs.Screen name="Accounts" component={AccountsScreen} />
+      <MainTabs.Screen name="Budgets" component={BudgetsScreen} />
+      <MainTabs.Screen name="Settings" component={SettingsScreen} />
+    </MainTabs.Navigator>
+  );
+}
+
 function AppNavigator() {
   return (
     <AppStack.Navigator>
-      <AppStack.Screen name="Home" component={HomeScreen} options={{ title: "Tableau de bord" }} />
       <AppStack.Screen
-        name="Transactions"
-        component={TransactionsScreen}
-        options={{ title: "Transactions" }}
+        name="MainTabs"
+        component={TabsNavigator}
+        options={{ headerShown: false }}
       />
       <AppStack.Screen
         name="TransactionForm"
@@ -45,13 +69,34 @@ function AppNavigator() {
               : "Ajouter une transaction",
         })}
       />
-      <AppStack.Screen name="Budgets" component={BudgetsScreen} options={{ title: "Budgets" }} />
       <AppStack.Screen
         name="BudgetForm"
         component={BudgetFormScreen}
         options={({ route }) => ({
           title: route.params?.budgetId !== undefined ? "Modifier le budget" : "Ajouter un budget",
         })}
+      />
+      <AppStack.Screen
+        name="AccountForm"
+        component={AccountFormScreen}
+        options={({ route }) => ({
+          title: route.params?.accountId !== undefined ? "Modifier le compte" : "Ajouter un compte",
+        })}
+      />
+      <AppStack.Screen
+        name="Entities"
+        component={EntitiesScreen}
+        options={{ title: t("entities.title") }}
+      />
+      <AppStack.Screen
+        name="Imports"
+        component={ImportsScreen}
+        options={{ title: t("imports.title") }}
+      />
+      <AppStack.Screen
+        name="Bank"
+        component={BankScreen}
+        options={{ title: t("bank.title") }}
       />
     </AppStack.Navigator>
   );

@@ -100,10 +100,10 @@ docker-compose.yml
 ## Roadmap (8 sprints)
 
 1. ✅ Repo, docker-compose, Flask factory, auth hardening, audit log, Expo skeleton (login/register), CI
-2. ⬜ Users, entities, accounts, categories, seed; navigation, settings, theming
+2. ✅ Users, entities, accounts, categories, seed; navigation, settings, theming
 3. ✅ Transactions CRUD, budgets, analytics, dashboard charts
-4. ⬜ CSV/Excel import (history + rollback), bank provider interface + sandbox
-5. ⬜ Receipt OCR (OpenCV + Tesseract), GridFS archive, matching, expense reports
+4. ✅ CSV/Excel import (history + rollback), bank provider interface + sandbox
+5. ⬜ Receipt OCR (OpenCV + Tesseract), matching, expense reports — GridFS archive ✅ (Sprint 5)
 6. ⬜ Accounting (double-entry, assets, balance sheet, income statement, VAT), Excel/PDF exports
 7. ⬜ ML (labeling, anomalies, recommendations, assistant), notifications, map, offline sync
 8. ⬜ Admin console, hardening review, full docs (ARCHITECTURE/API/THREAT_MODEL/SECURITY/TESTING, USER_MANUAL_FR)
