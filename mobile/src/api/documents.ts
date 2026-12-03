@@ -2,7 +2,7 @@
 import { apiDelete, apiGet, apiPost } from "./client";
 import type { DocumentItem } from "./types";
 
-interface ApiDocumentDto {
+export interface ApiDocumentDto {
   id: string;
   filename: string;
   content_type: string;
@@ -12,7 +12,7 @@ interface ApiDocumentDto {
   uploaded_at: string;
 }
 
-function toDocumentItem(dto: ApiDocumentDto): DocumentItem {
+export function toDocumentItem(dto: ApiDocumentDto): DocumentItem {
   return {
     id: dto.id,
     filename: dto.filename,
