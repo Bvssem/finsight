@@ -100,6 +100,7 @@ export interface ApiTransactionDto {
   amount: string;
   currency: string;
   category: ApiCategoryDto | null;
+  account: ApiAccountEmbeddedDto | null;
   note: string | null;
   date: string;
   created_at: string;
@@ -113,6 +114,7 @@ export interface Transaction {
   amount: string;
   currency: string;
   category: Category | null;
+  account: AccountEmbedded | null;
   note: string | null;
   date: string;
   createdAt: string;
@@ -142,6 +144,7 @@ export function toTransaction(dto: ApiTransactionDto): Transaction {
     amount: dto.amount,
     currency: dto.currency,
     category: dto.category === null ? null : toCategory(dto.category),
+    account: dto.account === null ? null : toAccountEmbedded(dto.account),
     note: dto.note,
     date: dto.date,
     createdAt: dto.created_at,
@@ -310,4 +313,245 @@ export function toBudgetList(dto: ApiBudgetListDto): BudgetList {
     month: dto.month,
     items: dto.items.map(toBudget),
   };
+}
+
+// ---------------------------------------------------------------------------
+// Entities & accounts (Sprint 5)
+// ---------------------------------------------------------------------------
+
+export type EntityKind = "personal" | "professional";
+
+export interface ApiEntityDto {
+  id: string;
+  name: string;
+  kind: EntityKind;
+  created_at: string;
+  updated_at: string;
+  version: number;
+}
+
+/** camelCase application-side entity model. */
+export interface Entity {
+  id: string;
+  name: string;
+  kind: EntityKind;
+  createdAt: string;
+  updatedAt: string;
+  version: number;
+}
+
+export function toEntity(dto: ApiEntityDto): Entity {
+  return {
+    id: dto.id,
+    name: dto.name,
+    kind: dto.kind,
+    createdAt: dto.created_at,
+    updatedAt: dto.updated_at,
+    version: dto.version,
+  };
+}
+
+export type AccountType = "cash" | "bank" | "card" | "savings";
+
+export interface ApiAccountEmbeddedDto {
+  id: string;
+  name: string;
+  type: AccountType;
+}
+
+/** Account summary embedded in transactions. */
+export interface AccountEmbedded {
+  id: string;
+  name: string;
+  type: AccountType;
+}
+
+export function toAccountEmbedded(dto: ApiAccountEmbeddedDto): AccountEmbedded {
+  return { id: dto.id, name: dto.name, type: dto.type };
+}
+
+export interface ApiAccountDto {
+  id: string;
+  name: string;
+  type: AccountType;
+  currency: string;
+  entity: ApiEntityDto | null;
+  /** Signed 3-decimal TND string (may be negative for overdrafts). */
+  opening_balance: string;
+  /** opening_balance + income - expense over the linked transactions. */
+  balance: string;
+  archived: boolean;
+  created_at: string;
+  updated_at: string;
+  version: number;
+}
+
+/** camelCase application-side account model (computed balance included). */
+export interface Account {
+  id: string;
+  name: string;
+  type: AccountType;
+  currency: string;
+  entity: Entity | null;
+  openingBalance: string;
+  balance: string;
+  archived: boolean;
+  createdAt: string;
+  updatedAt: string;
+  version: number;
+}
+
+export interface ApiAccountListDto {
+  items: ApiAccountDto[];
+}
+
+export interface AccountList {
+  items: Account[];
+}
+
+export function toAccount(dto: ApiAccountDto): Account {
+  return {
+    id: dto.id,
+    name: dto.name,
+    type: dto.type,
+    currency: dto.currency,
+    entity: dto.entity === null ? null : toEntity(dto.entity),
+    openingBalance: dto.opening_balance,
+    balance: dto.balance,
+    archived: dto.archived,
+    createdAt: dto.created_at,
+    updatedAt: dto.updated_at,
+    version: dto.version,
+  };
+}
+
+export function toAccountList(dto: ApiAccountListDto): AccountList {
+  return { items: dto.items.map(toAccount) };
+}
+
+// ---------------------------------------------------------------------------
+// Imports / bank sync / documents (Sprint 5)
+// ---------------------------------------------------------------------------
+
+/** Import sources: file uploads or a bank synchronization. */
+export type ImportSource = "csv" | "excel" | "bank_sandbox";
+
+/** completed → rollback possible; failed → row errors kept; rolled_back → undone. */
+export type ImportStatus = "completed" | "failed" | "rolled_back";
+
+export interface ImportCounts {
+  rows: number;
+  imported: number;
+  skipped: number;
+}
+
+export interface RowError {
+  row: number;
+  field: string | null;
+  message: string;
+}
+
+export interface ImportItem {
+  id: string;
+  source: ImportSource;
+  filename: string;
+  account: { id: string; name: string; type: string; currency: string } | null;
+  status: ImportStatus;
+  counts: ImportCounts;
+  rowErrors: RowError[];
+  createdAt: string;
+  updatedAt: string;
+  version: number;
+}
+
+export interface ApiImportDto {
+  id: string;
+  source: ImportSource;
+  filename: string;
+  account: { id: string; name: string; type: string; currency: string } | null;
+  status: ImportStatus;
+  counts: { rows: number; imported: number; skipped: number };
+  row_errors: { row: number; field: string | null; message: string }[];
+  created_at: string;
+  updated_at: string;
+  version: number;
+}
+
+export interface ApiImportListDto {
+  items: ApiImportDto[];
+  page: number;
+  page_size: number;
+  total: number;
+}
+
+export interface ImportList {
+  items: ImportItem[];
+  page: number;
+  pageSize: number;
+  total: number;
+}
+
+export function toImportItem(dto: ApiImportDto): ImportItem {
+  return {
+    id: dto.id,
+    source: dto.source,
+    filename: dto.filename,
+    account: dto.account,
+    status: dto.status,
+    counts: dto.counts,
+    rowErrors: dto.row_errors,
+    createdAt: dto.created_at,
+    updatedAt: dto.updated_at,
+    version: dto.version,
+  };
+}
+
+export function toImportList(dto: ApiImportListDto): ImportList {
+  if (Array.isArray(dto)) {
+    return { items: dto.map(toImportItem), page: 1, pageSize: dto.length, total: dto.length };
+  }
+  return {
+    items: dto.items.map(toImportItem),
+    page: dto.page,
+    pageSize: dto.page_size,
+    total: dto.total,
+  };
+}
+
+// --- Bank links ---------------------------------------------------------
+
+export interface BankProviderInfo {
+  id: string;
+  name: string;
+  sandbox: boolean;
+}
+
+export interface BankLink {
+  id: string;
+  provider: string;
+  account: { id: string; name: string; type: string; currency: string } | null;
+  lastSyncedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  version: number;
+}
+
+export interface BankSyncResult {
+  link: BankLink;
+  importRecord: ImportItem | null;
+  fetched: number;
+  imported: number;
+  skipped: number;
+}
+
+// --- Documents (GridFS) --------------------------------------------------
+
+export interface DocumentItem {
+  id: string;
+  filename: string;
+  contentType: "image/jpeg" | "image/png" | "application/pdf" | string;
+  size: number;
+  sha256: string;
+  transactionId: string | null;
+  uploadedAt: string;
 }
