@@ -33,6 +33,8 @@ from app.api.v1 import (  # noqa: E402
     documents,
     entities,
     imports,
+    receipts,
+    reports,
     stats,
     transactions,
     users,
@@ -46,6 +48,8 @@ api_v1_bp.register_blueprint(categories.bp)
 api_v1_bp.register_blueprint(documents.bp)
 api_v1_bp.register_blueprint(entities.bp)
 api_v1_bp.register_blueprint(imports.bp)
+api_v1_bp.register_blueprint(receipts.bp)
+api_v1_bp.register_blueprint(reports.bp)
 api_v1_bp.register_blueprint(stats.bp)
 api_v1_bp.register_blueprint(transactions.bp)
 api_v1_bp.register_blueprint(users.bp)

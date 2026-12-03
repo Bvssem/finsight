@@ -86,3 +86,25 @@ class DocumentsRepository(BaseRepository):
             return False
         self._bucket.delete(document_id)
         return True
+
+    # ------------------------------------------------------ scan + link (Sprint 6)
+
+    def set_scan(
+        self, document_id: ObjectId, user_id: ObjectId, scan: dict[str, Any]
+    ) -> dict[str, Any] | None:
+        """Store the latest OCR scan result in the document metadata."""
+        return self._collection.find_one_and_update(
+            {"_id": document_id, "metadata.user_id": user_id},
+            {"$set": {"metadata.scan": scan}},
+            return_document=True,
+        )
+
+    def link_transaction(
+        self, document_id: ObjectId, user_id: ObjectId, transaction_id: ObjectId
+    ) -> dict[str, Any] | None:
+        """Attach the document to one of the user's transactions."""
+        return self._collection.find_one_and_update(
+            {"_id": document_id, "metadata.user_id": user_id},
+            {"$set": {"metadata.transaction_id": transaction_id}},
+            return_document=True,
+        )
