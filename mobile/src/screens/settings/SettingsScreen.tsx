@@ -237,6 +237,21 @@ export function SettingsScreen({ navigation }: { navigation?: SettingsNavigation
             onPress={() => navigation.navigate("Reports")}
             variant="secondary"
           />
+          <Button
+            title={t("settings.accountingLink")}
+            onPress={() => navigation.navigate("Accounting")}
+            variant="secondary"
+          />
+          <Button
+            title={t("settings.journalLink")}
+            onPress={() => navigation.navigate("Journal")}
+            variant="secondary"
+          />
+          <Button
+            title={t("settings.assetsLink")}
+            onPress={() => navigation.navigate("AssetsScreen")}
+            variant="secondary"
+          />
         </>
       ) : null}
 

@@ -34,3 +34,10 @@ omit = ["app/__init__.py"]
 
 [tool.coverage.report]
 show_missing = true
+
+[tool.mypy]
+python_version = "3.12"
+
+[[tool.mypy.overrides]]
+module = ["flasgger.*", "flask_talisman.*", "pytesseract.*"]
+ignore_missing_imports = true

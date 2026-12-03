@@ -6,6 +6,7 @@ from flask import current_app
 
 from app.db.mongo import get_db
 from app.repositories.accounts import AccountsRepository
+from app.repositories.assets import AssetsRepository
 from app.repositories.audit_logs import AuditLogsRepository
 from app.repositories.bank_links import BankLinksRepository
 from app.repositories.budgets import BudgetsRepository
@@ -13,11 +14,15 @@ from app.repositories.categories import CategoriesRepository
 from app.repositories.documents import DocumentsRepository
 from app.repositories.entities import EntitiesRepository
 from app.repositories.imports import ImportsRepository
+from app.repositories.journal_entries import JournalEntriesRepository
+from app.repositories.ledger_accounts import LedgerAccountsRepository
 from app.repositories.refresh_tokens import RefreshTokensRepository
 from app.repositories.stats import StatsRepository
 from app.repositories.transactions import TransactionsRepository
 from app.repositories.users import UsersRepository
+from app.services.accounting_service import AccountingService
 from app.services.accounts_service import AccountService
+from app.services.assets_service import AssetsService
 from app.services.audit_service import AuditService
 from app.services.auth_service import AuthService
 from app.services.bank_service import BankService
@@ -41,6 +46,7 @@ def get_auth_service() -> AuthService:
         users=UsersRepository(db),
         refresh_tokens=RefreshTokensRepository(db),
         categories=CategoriesRepository(db),
+        ledger_accounts=LedgerAccountsRepository(db),
         audit=AuditService(AuditLogsRepository(db)),
     )
 
@@ -172,5 +178,24 @@ def get_report_service() -> ReportService:
         stats=StatsRepository(db),
         categories=CategoriesRepository(db),
         users=UsersRepository(db),
+        audit=AuditService(AuditLogsRepository(db)),
+    )
+
+
+def get_accounting_service() -> AccountingService:
+    """Build an AccountingService bound to the current application's database."""
+    db = get_db()
+    return AccountingService(
+        ledger_accounts=LedgerAccountsRepository(db),
+        journal=JournalEntriesRepository(db),
+        audit=AuditService(AuditLogsRepository(db)),
+    )
+
+
+def get_assets_service() -> AssetsService:
+    """Build an AssetsService bound to the current application's database."""
+    db = get_db()
+    return AssetsService(
+        assets=AssetsRepository(db),
         audit=AuditService(AuditLogsRepository(db)),
     )

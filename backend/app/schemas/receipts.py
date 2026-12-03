@@ -46,7 +46,7 @@ def receipt_scan_public(
 ) -> dict[str, Any]:
     """Serialize a scanned document with its parsed fields and match candidates."""
     return ReceiptScanPublic(
-        document=document_public(document),
+        document=DocumentPublic(**document_public(document)),
         status=scan["status"],
         merchant=scan.get("merchant"),
         date=scan.get("date"),

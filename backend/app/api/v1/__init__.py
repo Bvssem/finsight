@@ -25,7 +25,9 @@ def health_check():
 
 # Sub-module blueprints (imported after api_v1_bp is defined).
 from app.api.v1 import (  # noqa: E402
+    accounting,
     accounts,
+    assets,
     auth,
     bank,
     budgets,
@@ -33,6 +35,7 @@ from app.api.v1 import (  # noqa: E402
     documents,
     entities,
     imports,
+    journal,
     receipts,
     reports,
     stats,
@@ -41,6 +44,8 @@ from app.api.v1 import (  # noqa: E402
 )
 
 api_v1_bp.register_blueprint(accounts.bp)
+api_v1_bp.register_blueprint(accounting.bp)
+api_v1_bp.register_blueprint(assets.bp)
 api_v1_bp.register_blueprint(auth.bp)
 api_v1_bp.register_blueprint(bank.bp)
 api_v1_bp.register_blueprint(budgets.bp)
@@ -48,6 +53,7 @@ api_v1_bp.register_blueprint(categories.bp)
 api_v1_bp.register_blueprint(documents.bp)
 api_v1_bp.register_blueprint(entities.bp)
 api_v1_bp.register_blueprint(imports.bp)
+api_v1_bp.register_blueprint(journal.bp)
 api_v1_bp.register_blueprint(receipts.bp)
 api_v1_bp.register_blueprint(reports.bp)
 api_v1_bp.register_blueprint(stats.bp)

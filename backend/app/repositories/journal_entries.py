@@ -1,0 +1,132 @@
+"""Journal entry repository (double-entry ledger, Sprint 7).
+
+Entries are immutable (append-only): corrections are made with reversing
+entries, never by updating history — so this repository has no update or
+delete path. All queries are scoped by ``user_id`` (IDOR protection).
+"""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Any
+
+from bson import ObjectId
+from pymongo.results import InsertOneResult
+
+from app.repositories.base import BaseRepository
+
+
+class JournalEntriesRepository(BaseRepository):
+    """Persistence + aggregations for the ``journal_entries`` collection."""
+
+    collection_name = "journal_entries"
+
+    def insert(self, document: dict[str, Any]) -> dict[str, Any]:
+        result: InsertOneResult = self._collection.insert_one(document)
+        document["_id"] = result.inserted_id
+        return document
+
+    def find_by_id_for_user(self, entry_id: ObjectId, user_id: ObjectId) -> dict[str, Any] | None:
+        return self._collection.find_one({"_id": entry_id, "user_id": user_id})
+
+    def list_for_user(
+        self,
+        user_id: ObjectId,
+        *,
+        date_from: datetime | None = None,
+        date_to: datetime | None = None,
+        page: int = 1,
+        page_size: int = 20,
+    ) -> tuple[list[dict[str, Any]], int]:
+        """Paginated listing, newest first (date, then insertion order)."""
+        query: dict[str, Any] = {"user_id": user_id}
+        if date_from is not None or date_to is not None:
+            date_range: dict[str, datetime] = {}
+            if date_from is not None:
+                date_range["$gte"] = date_from
+            if date_to is not None:
+                date_range["$lte"] = date_to
+            query["date"] = date_range
+        total = self._collection.count_documents(query)
+        documents = list(
+            self._collection.find(query)
+            .sort([("date", -1), ("_id", -1)])
+            .skip((page - 1) * page_size)
+            .limit(page_size)
+        )
+        return documents, total
+
+    # ------------------------------------------------------------ aggregations
+
+    def balances_by_account(
+        self,
+        user_id: ObjectId,
+        date_from: datetime | None = None,
+        date_to: datetime | None = None,
+    ) -> list[dict[str, Any]]:
+        """Debit/credit sums per ledger account over a date window.
+
+        ``[{"_id": account_id, "debit": Decimal128, "credit": Decimal128}, …]``.
+        An open-ended window (``date_to`` only) drives the balance sheet; a
+        bounded window drives the income statement.
+        """
+        match: dict[str, Any] = {"user_id": user_id}
+        if date_from is not None or date_to is not None:
+            date_range: dict[str, datetime] = {}
+            if date_from is not None:
+                date_range["$gte"] = date_from
+            if date_to is not None:
+                date_range["$lt"] = date_to
+            match["date"] = date_range
+        return list(
+            self._collection.aggregate(
+                [
+                    {"$match": match},
+                    {"$unwind": "$lines"},
+                    {
+                        "$group": {
+                            "_id": "$lines.account_id",
+                            "debit": {"$sum": "$lines.debit"},
+                            "credit": {"$sum": "$lines.credit"},
+                        }
+                    },
+                ]
+            )
+        )
+
+    def vat_by_account_month(
+        self, user_id: ObjectId, date_from: datetime, date_to: datetime
+    ) -> list[dict[str, Any]]:
+        """VAT amounts and bases per (account, rate, month) in a window.
+
+        Only lines carrying a ``vat_rate`` are aggregated. The month comes
+        from the ENTRY date (VAT is declared on the invoice date), and
+        quarters are derived in the service layer.
+        """
+        return list(
+            self._collection.aggregate(
+                [
+                    {
+                        "$match": {
+                            "user_id": user_id,
+                            "date": {"$gte": date_from, "$lt": date_to},
+                        }
+                    },
+                    {"$unwind": "$lines"},
+                    {"$match": {"lines.vat_rate": {"$ne": None}}},
+                    {
+                        "$group": {
+                            "_id": {
+                                "account_id": "$lines.account_id",
+                                "rate": "$lines.vat_rate",
+                                "year": {"$year": "$date"},
+                                "month": {"$month": "$date"},
+                            },
+                            "vat": {"$sum": "$lines.vat_amount"},
+                            "debit": {"$sum": "$lines.debit"},
+                            "credit": {"$sum": "$lines.credit"},
+                        }
+                    },
+                ]
+            )
+        )

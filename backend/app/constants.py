@@ -56,6 +56,11 @@ class AuditAction(StrEnum):
     DOCUMENT_SCAN = "document.scan"
     DOCUMENT_ATTACH = "document.attach"
     REPORT_EXPORT = "report.export"
+    # Accounting (Sprint 7)
+    JOURNAL_CREATE = "journal.create"
+    ASSET_CREATE = "asset.create"
+    ASSET_DELETE = "asset.delete"
+    ACCOUNTING_EXPORT = "accounting.export"
     ROLE_CHANGE = "admin.role_change"
     USER_DISABLED = "admin.user_disabled"
     USER_ENABLED = "admin.user_enabled"
@@ -123,6 +128,18 @@ class ErrorCode:
     # Receipt OCR / reports (Sprint 6)
     OCR_UNAVAILABLE = "ocr_unavailable"
     OCR_UNSUPPORTED_TYPE = "ocr_unsupported_type"
+    # Accounting (Sprint 7)
+    LEDGER_ACCOUNT_NOT_FOUND = "ledger_account_not_found"
+    JOURNAL_LINES = "journal_lines"
+    JOURNAL_UNBALANCED = "journal_unbalanced"
+    JOURNAL_LINE_ONE_SIDE = "journal_line_one_side"
+    VAT_RATE_INVALID = "vat_rate_invalid"
+    VAT_AMOUNT_REQUIRED = "vat_amount_required"
+    ASSET_NAME_TAKEN = "asset_name_taken"
+    ASSET_NOT_FOUND = "asset_not_found"
+    ASSET_VALUE_INVALID = "asset_value_invalid"
+    ASSET_YEARS_INVALID = "asset_years_invalid"
+    YEAR_INVALID = "year_invalid"
 
 
 #: Entity kinds: the app separates personal and professional finances.
@@ -164,3 +181,28 @@ DEFAULT_CATEGORY_COLORS: dict[str, str] = {
     "expense": "#2563EB",
     "income": "#059669",
 }
+
+# Tunisian VAT rates (TVA) accepted on journal lines (Sprint 7).
+VAT_RATES: tuple[int, ...] = (7, 13, 19)
+
+# Ledger account types: the five classes of a simplified chart of accounts.
+LEDGER_ACCOUNT_TYPES: tuple[str, ...] = ("asset", "liability", "equity", "income", "expense")
+
+# Simplified French chart of accounts seeded for every new user (Sprint 7):
+# (code, name, type). Codes follow the Tunisian/PCG class convention —
+# assets 2/5, liabilities 1/4, equity 1, income 7, expenses 6.
+DEFAULT_LEDGER_ACCOUNTS: tuple[tuple[str, str, str], ...] = (
+    ("22", "Immobilisations", "asset"),
+    ("531", "Caisse", "asset"),
+    ("532", "Banques", "asset"),
+    ("164", "Emprunts", "liability"),
+    ("401", "Fournisseurs", "liability"),
+    ("436", "État — TVA", "liability"),
+    ("101", "Capital", "equity"),
+    ("706", "Ventes et prestations", "income"),
+    ("75", "Autres produits", "income"),
+    ("601", "Achats", "expense"),
+    ("622", "Services extérieurs", "expense"),
+    ("661", "Charges d'intérêts", "expense"),
+    ("681", "Dotations aux amortissements", "expense"),
+)

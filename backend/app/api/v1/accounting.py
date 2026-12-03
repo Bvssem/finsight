@@ -1,0 +1,219 @@
+"""Accounting endpoints (all under /api/v1/accounting, JWT, Sprint 7).
+
+The chart of accounts is read-only (seeded at registration). Statements are
+recomputed from the immutable journal on every request; the .xlsx variants
+export the same numbers as Excel workbooks (audited).
+"""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+
+from bson import ObjectId
+from flask import Blueprint, Response, jsonify, request
+from flask_jwt_extended import get_jwt_identity, jwt_required
+
+from app.api.dependencies import get_accounting_service
+from app.schemas.accounting import MonthQuery, YearQuery
+
+bp = Blueprint("accounting", __name__, url_prefix="/accounting")
+
+
+def _current_year() -> int:
+    return datetime.now(UTC).year
+
+
+def _resolve_year() -> int:
+    query = YearQuery.model_validate(request.args.to_dict())
+    if query.year is not None:
+        return query.year
+    return _current_year()
+
+
+@bp.get("/accounts")
+@jwt_required()
+def chart_of_accounts():
+    """The user's chart of accounts (seeded, immutable)
+    ---
+    tags: [Accounting]
+    security: [{bearerAuth: []}]
+    responses:
+      200:
+        description: Chart of accounts ordered by code (class 1..7).
+        schema:
+          type: object
+          properties:
+            items:
+              type: array
+              items:
+                type: object
+                properties:
+                  id: {type: string}
+                  code: {type: string, example: "532"}
+                  name: {type: string, example: "Banques"}
+                  type: {type: string, example: asset}
+      401: {description: unauthorized}
+    """
+    result = get_accounting_service().chart(user_id=ObjectId(get_jwt_identity()))
+    return jsonify({"items": result}), 200
+
+
+@bp.get("/balance-sheet")
+@jwt_required()
+def balance_sheet():
+    """Balance sheet (bilan) as of a month end
+    ---
+    tags: [Accounting]
+    security: [{bearerAuth: []}]
+    parameters:
+      - {in: query, name: month, type: string, required: false, example: "2026-12",
+         description: "YYYY-MM; defaults to the current UTC month."}
+    responses:
+      200:
+        description: >
+          Actif / passif lines with the accounting identity check
+          (actif == passif + capitaux + résultat, `balanced` is always true
+          for a valid journal).
+      401: {description: unauthorized}
+      422: {description: validation_error (bad month)}
+    """
+    query = MonthQuery.model_validate(request.args.to_dict())
+    from app.schemas.budgets import current_month
+
+    month = query.month or current_month()
+    result = get_accounting_service().balance_sheet(
+        user_id=ObjectId(get_jwt_identity()), month=month
+    )
+    return jsonify(result), 200
+
+
+@bp.get("/balance-sheet.xlsx")
+@jwt_required()
+def balance_sheet_xlsx():
+    """The same balance sheet as an Excel workbook
+    ---
+    tags: [Accounting]
+    security: [{bearerAuth: []}]
+    parameters:
+      - {in: query, name: month, type: string, required: false, example: "2026-12"}
+    produces: [application/vnd.openxmlformats-officedocument.spreadsheetml.sheet]
+    responses:
+      200: {description: The workbook bytes (attachment; see Content-Disposition).}
+      401: {description: unauthorized}
+      422: {description: validation_error (bad month)}
+    """
+    query = MonthQuery.model_validate(request.args.to_dict())
+    from app.schemas.budgets import current_month
+
+    month = query.month or current_month()
+    payload = get_accounting_service().balance_sheet_xlsx(
+        user_id=ObjectId(get_jwt_identity()), month=month, request=request
+    )
+    response = Response(
+        payload,
+        mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
+    response.headers["Content-Disposition"] = f'attachment; filename="bilan-{month}.xlsx"'
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
+
+
+@bp.get("/income-statement")
+@jwt_required()
+def income_statement():
+    """Income statement (compte de résultat) for one year
+    ---
+    tags: [Accounting]
+    security: [{bearerAuth: []}]
+    parameters:
+      - {in: query, name: year, type: integer, required: false, example: 2026,
+         description: "YYYY; defaults to the current UTC year."}
+    responses:
+      200:
+        description: Produits / charges per account with the net result.
+      401: {description: unauthorized}
+      422: {description: validation_error (bad year)}
+    """
+    year = _resolve_year()
+    result = get_accounting_service().income_statement(
+        user_id=ObjectId(get_jwt_identity()), year=year
+    )
+    return jsonify(result), 200
+
+
+@bp.get("/income-statement.xlsx")
+@jwt_required()
+def income_statement_xlsx():
+    """The same income statement as an Excel workbook
+    ---
+    tags: [Accounting]
+    security: [{bearerAuth: []}]
+    parameters:
+      - {in: query, name: year, type: integer, required: false, example: 2026}
+    produces: [application/vnd.openxmlformats-officedocument.spreadsheetml.sheet]
+    responses:
+      200: {description: The workbook bytes (attachment; see Content-Disposition).}
+      401: {description: unauthorized}
+      422: {description: validation_error (bad year)}
+    """
+    year = _resolve_year()
+    payload = get_accounting_service().income_statement_xlsx(
+        user_id=ObjectId(get_jwt_identity()), year=year, request=request
+    )
+    response = Response(
+        payload,
+        mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
+    response.headers["Content-Disposition"] = f'attachment; filename="resultat-{year}.xlsx"'
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
+
+
+@bp.get("/vat")
+@jwt_required()
+def vat_summary():
+    """Annual VAT summary with the quarterly declaration grid
+    ---
+    tags: [Accounting]
+    security: [{bearerAuth: []}]
+    parameters:
+      - {in: query, name: year, type: integer, required: false, example: 2026}
+    responses:
+      200:
+        description: >
+          Per-rate bases and amounts (7/13/19 %) plus per-quarter
+          collecte / déductible / à payer and annual totals.
+      401: {description: unauthorized}
+      422: {description: validation_error (bad year)}
+    """
+    year = _resolve_year()
+    result = get_accounting_service().vat_summary(user_id=ObjectId(get_jwt_identity()), year=year)
+    return jsonify(result), 200
+
+
+@bp.get("/vat.xlsx")
+@jwt_required()
+def vat_xlsx():
+    """The same VAT summary as an Excel workbook
+    ---
+    tags: [Accounting]
+    security: [{bearerAuth: []}]
+    parameters:
+      - {in: query, name: year, type: integer, required: false, example: 2026}
+    produces: [application/vnd.openxmlformats-officedocument.spreadsheetml.sheet]
+    responses:
+      200: {description: The workbook bytes (attachment; see Content-Disposition).}
+      401: {description: unauthorized}
+      422: {description: validation_error (bad year)}
+    """
+    year = _resolve_year()
+    payload = get_accounting_service().vat_xlsx(
+        user_id=ObjectId(get_jwt_identity()), year=year, request=request
+    )
+    response = Response(
+        payload,
+        mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
+    response.headers["Content-Disposition"] = f'attachment; filename="tva-{year}.xlsx"'
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
