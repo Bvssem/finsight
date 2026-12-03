@@ -1,0 +1,88 @@
+"""Document repository (GridFS).
+
+Files live in the ``fs`` bucket (``fs.files`` + ``fs.chunks``). Every
+operation filters on ``metadata.user_id`` — there is NO unscoped accessor,
+so one user can never read or delete another user's documents (IDOR
+protection by construction, defense in depth with the service checks).
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+import gridfs
+from bson import ObjectId
+from pymongo.database import Database
+
+from app.repositories.base import BaseRepository
+
+
+class DocumentsRepository(BaseRepository):
+    """Persistence + streaming for the GridFS ``fs`` bucket."""
+
+    #: Not a regular collection: the fs.files collection is managed by GridFS.
+    collection_name = "fs.files"
+
+    def __init__(self, db: Database) -> None:
+        super().__init__(db)
+        self._bucket = gridfs.GridFSBucket(db, bucket_name="fs")
+
+    # ------------------------------------------------------------------ write
+
+    def upload(
+        self,
+        data: bytes,
+        *,
+        filename: str,
+        metadata: dict[str, Any],
+        content_type: str,
+    ) -> dict[str, Any]:
+        """Store one file and return its ``fs.files`` document."""
+        file_id = self._bucket.upload_from_stream(
+            filename, data, metadata={"contentType": content_type, **metadata}
+        )
+        return self.find_by_id_for_user(file_id, metadata["user_id"]) or {
+            "_id": file_id,
+            "length": len(data),
+            "uploadDate": metadata.get("uploaded_at"),
+            "metadata": metadata,
+        }
+
+    # ------------------------------------------------------------------ read
+
+    def find_by_id_for_user(
+        self, document_id: ObjectId, user_id: ObjectId
+    ) -> dict[str, Any] | None:
+        """The ``fs.files`` document, only when it belongs to the user."""
+        return self._collection.find_one({"_id": document_id, "metadata.user_id": user_id})
+
+    def list_for_user(
+        self, user_id: ObjectId, *, transaction_id: ObjectId | None = None
+    ) -> list[dict[str, Any]]:
+        """The user's documents, newest first, optionally for one transaction."""
+        query: dict[str, Any] = {"metadata.user_id": user_id}
+        if transaction_id is not None:
+            query["metadata.transaction_id"] = transaction_id
+        return list(self._collection.find(query).sort("uploadDate", -1).limit(200))
+
+    def open_stream(self, document_id: ObjectId, user_id: ObjectId) -> bytes:
+        """Read the full content of one user-owned document.
+
+        Raises:
+            gridfs.errors.NoFile: when the id does not exist or belongs to
+                another user (the service layer maps this to a 404).
+        """
+        # Ownership is re-checked on the files collection first: GridFS's
+        # open_download_stream with an id alone would ignore ownership.
+        if self.find_by_id_for_user(document_id, user_id) is None:
+            raise gridfs.errors.NoFile(f"no document {document_id} for this user")
+        return self._bucket.open_download_stream(document_id).read()
+
+    # ----------------------------------------------------------------- delete
+
+    def delete_for_user(self, document_id: ObjectId, user_id: ObjectId) -> bool:
+        """Delete a user-owned document from the bucket (files + chunks)."""
+        if self.find_by_id_for_user(document_id, user_id) is None:
+            return False
+        self._bucket.delete(document_id)
+        return True
