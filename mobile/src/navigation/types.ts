@@ -36,6 +36,12 @@ export type AppStackParamList = {
   Receipts: undefined;
   /** Monthly expense report: JSON + PDF export (Sprint 6). */
   Reports: undefined;
+  /** Accounting statements: bilan, résultat, TVA + Excel exports (Sprint 7). */
+  Accounting: undefined;
+  /** Double-entry journal (Sprint 7). */
+  Journal: undefined;
+  /** Fixed assets with depreciation (Sprint 7). */
+  AssetsScreen: undefined;
 };
 
 /** Navigation-only prop types (screens stay unit-testable without route props). */
@@ -72,6 +78,18 @@ export type ReceiptsNavigationProp = NativeStackScreenProps<
 export type ReportsNavigationProp = NativeStackScreenProps<
   AppStackParamList,
   "Reports"
+>["navigation"];
+export type AccountingNavigationProp = NativeStackScreenProps<
+  AppStackParamList,
+  "Accounting"
+>["navigation"];
+export type JournalNavigationProp = NativeStackScreenProps<
+  AppStackParamList,
+  "Journal"
+>["navigation"];
+export type AssetsNavigationProp = NativeStackScreenProps<
+  AppStackParamList,
+  "AssetsScreen"
 >["navigation"];
 
 export type TransactionFormScreenProps = NativeStackScreenProps<
