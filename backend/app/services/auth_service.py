@@ -20,7 +20,6 @@ from flask_jwt_extended import get_jwt_identity
 
 from app.constants import AuditAction, ErrorCode
 from app.core.errors import ApiError
-from app.core.http import client_ip, client_user_agent
 from app.core.passwords import (
     WeakPasswordError,
     dummy_verify,
@@ -28,7 +27,13 @@ from app.core.passwords import (
     validate_password_strength,
     verify_password,
 )
-from app.core.tokens import bearer_token_from_request, hash_token, issue_token_pair, utcnow
+from app.core.tokens import (
+    bearer_token_from_request,
+    build_refresh_record,
+    hash_token,
+    issue_token_pair,
+    utcnow,
+)
 from app.repositories.categories import CategoriesRepository
 from app.repositories.refresh_tokens import RefreshTokensRepository
 from app.repositories.users import UsersRepository
@@ -181,7 +186,7 @@ class AuthService:
             raise ApiError(401, ErrorCode.INVALID_TOKEN, "Invalid or revoked refresh token.")
 
         pair, metadata = issue_token_pair(user)
-        new_record = self._new_refresh_record(user_id, metadata, request)
+        new_record = build_refresh_record(user_id, metadata, request)
         new_record["family_id"] = record["family_id"]
         self._refresh_tokens.rotate(record["token_hash"], new_record)
 
@@ -217,24 +222,6 @@ class AuthService:
     def _issue_session(self, user: dict[str, Any], request: Request) -> dict[str, Any]:
         """Create the token pair and persist the hashed refresh token."""
         pair, metadata = issue_token_pair(user)
-        record = self._new_refresh_record(user["_id"], metadata, request)
+        record = build_refresh_record(user["_id"], metadata, request)
         self._refresh_tokens.create(record)
         return pair
-
-    def _new_refresh_record(
-        self, user_id: ObjectId, metadata: dict[str, Any], request: Request
-    ) -> dict[str, Any]:
-        """Build a refresh-token persistence record (hash only, never the token)."""
-        return {
-            "token_hash": metadata["token_hash"],
-            "user_id": user_id,
-            "jti": metadata["jti"],
-            "family_id": metadata["family_id"],
-            "expires_at": metadata["expires_at"],
-            "created_at": utcnow(),
-            "revoked": False,
-            "revoked_at": None,
-            "replaced_by": None,
-            "ip": client_ip(request),
-            "user_agent": client_user_agent(request),
-        }

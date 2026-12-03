@@ -17,6 +17,7 @@ from app.constants import AuditAction, ErrorCode
 from app.core.errors import ApiError
 from app.core.money import to_decimal128
 from app.core.tokens import utcnow
+from app.repositories.accounts import AccountsRepository
 from app.repositories.categories import CategoriesRepository
 from app.repositories.transactions import TransactionsRepository
 from app.schemas.transactions import (
@@ -35,10 +36,12 @@ class TransactionService:
         self,
         transactions: TransactionsRepository,
         categories: CategoriesRepository,
+        accounts: AccountsRepository,
         audit: AuditService,
     ) -> None:
         self._transactions = transactions
         self._categories = categories
+        self._accounts = accounts
         self._audit = audit
 
     # ------------------------------------------------------------------ create
@@ -47,6 +50,7 @@ class TransactionService:
         self, *, user_id: ObjectId, data: TransactionCreate, request: Request
     ) -> dict[str, Any]:
         category_id = self._resolve_category(user_id, data.category_id, data.type)
+        account_id = self._resolve_account(user_id, data.account_id)
 
         now = utcnow()
         document = {
@@ -55,6 +59,7 @@ class TransactionService:
             "amount": to_decimal128(data.amount),
             "currency": "TND",
             "category_id": category_id,
+            "account_id": account_id,
             "note": data.note,
             "date": data.date,
             "created_at": now,
@@ -68,6 +73,7 @@ class TransactionService:
             request=request,
             type=data.type,
             category_id=str(category_id) if category_id else None,
+            account_id=str(account_id) if account_id else None,
         )
         return self._serialize(user_id, transaction)
 
@@ -85,14 +91,16 @@ class TransactionService:
             user_id,
             type=query.type,
             category_id=ObjectId(query.category_id) if query.category_id else None,
+            account_id=ObjectId(query.account_id) if query.account_id else None,
             date_from=query.date_from,
             date_to=query.date_to,
             page=query.page,
             page_size=page_size,
         )
         categories = self._categories_for(user_id, documents)
+        accounts = self._accounts_for(user_id, documents)
         return {
-            "items": [transaction_public(doc, categories) for doc in documents],
+            "items": [transaction_public(doc, categories, accounts) for doc in documents],
             "page": query.page,
             "page_size": page_size,
             "total": total,
@@ -127,6 +135,9 @@ class TransactionService:
         elif final_type != existing["type"] and existing.get("category_id") is not None:
             # Type flip: the retained category must match the new type too.
             self._assert_category_matches_type(user_id, existing["category_id"], final_type)
+        if "account_id" in provided:
+            # Explicit set (or detach with ""/null); retained otherwise.
+            fields["account_id"] = self._resolve_account(user_id, data.account_id)
         if "note" in provided and data.note != existing.get("note"):
             fields["note"] = data.note
         if "date" in provided and data.date is not None:
@@ -188,12 +199,40 @@ class TransactionService:
                 "The category does not match the transaction type.",
             )
 
+    def _resolve_account(self, user_id: ObjectId, account_id: str | None) -> ObjectId | None:
+        """Validate the referenced account: owned, existing, not archived.
+
+        Archived accounts keep their history but no longer accept new or
+        reassigned transactions (a closed account must stay frozen).
+        """
+        if account_id is None:
+            return None
+        parsed = ObjectId(account_id)
+        account = self._accounts.find_by_id_for_user(parsed, user_id)
+        if account is None:
+            # Unknown or foreign: same error, no existence leak.
+            raise ApiError(422, ErrorCode.ACCOUNT_NOT_FOUND, "Unknown account.")
+        if account["archived"]:
+            raise ApiError(
+                422,
+                ErrorCode.ACCOUNT_ARCHIVED,
+                "This account is archived and no longer accepts transactions.",
+            )
+        return parsed
+
     def _categories_for(
         self, user_id: ObjectId, documents: list[dict[str, Any]]
     ) -> dict[str, dict[str, Any]]:
         ids = [doc["category_id"] for doc in documents if doc.get("category_id") is not None]
         return self._categories.find_by_ids_for_user(user_id, ids)
 
+    def _accounts_for(
+        self, user_id: ObjectId, documents: list[dict[str, Any]]
+    ) -> dict[str, dict[str, Any]]:
+        ids = [doc["account_id"] for doc in documents if doc.get("account_id") is not None]
+        return self._accounts.find_by_ids_for_user(user_id, ids)
+
     def _serialize(self, user_id: ObjectId, transaction: dict[str, Any]) -> dict[str, Any]:
         categories = self._categories_for(user_id, [transaction])
-        return transaction_public(transaction, categories)
+        accounts = self._accounts_for(user_id, [transaction])
+        return transaction_public(transaction, categories, accounts)

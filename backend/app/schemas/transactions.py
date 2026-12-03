@@ -38,12 +38,18 @@ class TransactionCreate(BaseModel):
     type: Literal["income", "expense"]
     amount: Amount
     category_id: str | None = None
+    account_id: str | None = None
     note: str | None = Field(default=None, max_length=500)
     date: datetime
 
     @field_validator("category_id")
     @classmethod
     def _valid_category_id(cls, value: str | None) -> str | None:
+        return _validate_object_id(value)
+
+    @field_validator("account_id")
+    @classmethod
+    def _valid_account_id(cls, value: str | None) -> str | None:
         return _validate_object_id(value)
 
     @field_validator("note")
@@ -67,6 +73,7 @@ class TransactionUpdate(BaseModel):
     type: Literal["income", "expense"] | None = None
     amount: Amount | None = None
     category_id: str | None = None
+    account_id: str | None = None
     note: str | None = Field(default=None, max_length=500)
     date: datetime | None = None
 
@@ -75,6 +82,13 @@ class TransactionUpdate(BaseModel):
     def _valid_category_id(cls, value: str | None) -> str | None:
         if value == "":
             return None  # explicit uncategorize
+        return _validate_object_id(value)
+
+    @field_validator("account_id")
+    @classmethod
+    def _valid_account_id(cls, value: str | None) -> str | None:
+        if value == "":
+            return None  # explicit detach
         return _validate_object_id(value)
 
     @field_validator("note")
@@ -101,6 +115,14 @@ class CategoryEmbedded(BaseModel):
     color: str
 
 
+class AccountEmbedded(BaseModel):
+    """Account summary embedded in transaction responses."""
+
+    id: str
+    name: str
+    type: str
+
+
 class TransactionPublic(BaseModel):
     """Transaction representation in API responses."""
 
@@ -109,6 +131,7 @@ class TransactionPublic(BaseModel):
     amount: str
     currency: str
     category: CategoryEmbedded | None
+    account: AccountEmbedded | None
     note: str | None
     date: datetime
     created_at: datetime
@@ -116,7 +139,9 @@ class TransactionPublic(BaseModel):
 
 
 def transaction_public(
-    transaction: dict[str, Any], categories_by_id: dict[str, dict[str, Any]] | None = None
+    transaction: dict[str, Any],
+    categories_by_id: dict[str, dict[str, Any]] | None = None,
+    accounts_by_id: dict[str, dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Serialize a transaction document (amount as a 3-decimal string).
 
@@ -124,8 +149,11 @@ def transaction_public(
         transaction: the stored document (``amount`` is a Decimal128).
         categories_by_id: optional map of ``str(category_id) -> category doc``
             used to embed the category summary.
+        accounts_by_id: optional map of ``str(account_id) -> account doc``
+            used to embed the account summary.
     """
     categories_by_id = categories_by_id or {}
+    accounts_by_id = accounts_by_id or {}
     raw_category_id = transaction.get("category_id")
     category: CategoryEmbedded | None = None
     if raw_category_id is not None:
@@ -138,12 +166,24 @@ def transaction_public(
                 color=category_doc["color"],
             )
 
+    raw_account_id = transaction.get("account_id")
+    account: AccountEmbedded | None = None
+    if raw_account_id is not None:
+        account_doc = accounts_by_id.get(str(raw_account_id))
+        if account_doc is not None:
+            account = AccountEmbedded(
+                id=str(account_doc["_id"]),
+                name=account_doc["name"],
+                type=account_doc["type"],
+            )
+
     return TransactionPublic(
         id=str(transaction["_id"]),
         type=transaction["type"],
         amount=format_amount(from_decimal128(transaction["amount"])),
         currency=transaction["currency"],
         category=category,
+        account=account,
         note=transaction.get("note"),
         date=transaction["date"],
         created_at=transaction["created_at"],
@@ -158,6 +198,7 @@ class TransactionListQuery(BaseModel):
     page_size: int = Field(default=20, ge=1, le=100)
     type: Literal["income", "expense"] | None = None
     category_id: str | None = None
+    account_id: str | None = None
     date_from: datetime | None = None
     date_to: datetime | None = None
 
@@ -168,4 +209,13 @@ class TransactionListQuery(BaseModel):
             return None
         if not ObjectId.is_valid(value):
             raise ValueError("category_id must be a valid id")
+        return value
+
+    @field_validator("account_id")
+    @classmethod
+    def _valid_account_id(cls, value: str | None) -> str | None:
+        if value in (None, ""):
+            return None
+        if not ObjectId.is_valid(value):
+            raise ValueError("account_id must be a valid id")
         return value
