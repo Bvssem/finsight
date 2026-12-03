@@ -1,10 +1,9 @@
 /** Home screen — analytics dashboard (French UI): summary cards, donut chart
- * of expenses by category and a stacked monthly trend chart. */
+ * of expenses by category, a stacked monthly trend chart and quick links. */
 import { useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 import { BarChart, PieChart } from "react-native-gifted-charts";
 import { Button } from "../components/ui/Button";
-import { ErrorBanner } from "../components/ui/ErrorBanner";
 import { Screen } from "../components/ui/Screen";
 import { useStatsSummary } from "../hooks/useStats";
 import { t } from "../i18n/fr";
@@ -23,34 +22,13 @@ const PERIODS: { months: PeriodMonths; label: string }[] = [
   { months: 12, label: t("dashboard.period.month12") },
 ];
 
-export function HomeScreen({ navigation }: { navigation: HomeNavigationProp }) {
+export function HomeScreen({ navigation }: { navigation?: HomeNavigationProp }) {
   const { colors } = useTheme();
   const user = useAuthStore((state) => state.user);
-  const logout = useAuthStore((state) => state.logout);
-  const logoutAllDevices = useAuthStore((state) => state.logoutAllDevices);
-  const [error, setError] = useState<string | null>(null);
   const [months, setMonths] = useState<PeriodMonths>(6);
 
   const query = useStatsSummary(months);
   const summary = query.data;
-
-  const handleLogout = async () => {
-    setError(null);
-    try {
-      await logout();
-    } catch {
-      setError(t("errors.default"));
-    }
-  };
-
-  const handleLogoutAll = async () => {
-    setError(null);
-    try {
-      await logoutAllDevices();
-    } catch {
-      setError(t("errors.default"));
-    }
-  };
 
   return (
     <Screen scroll style={styles.screen}>
@@ -217,26 +195,30 @@ export function HomeScreen({ navigation }: { navigation: HomeNavigationProp }) {
         </>
       )}
 
-      <Button
-        title={t("home.transactionsLink")}
-        onPress={() => navigation.navigate("Transactions")}
-      />
-
-      <Button
-        title={t("home.budgetsLink")}
-        onPress={() => navigation.navigate("Budgets")}
-        variant="secondary"
-      />
-
-      <ErrorBanner message={error} />
-      <View style={styles.actions}>
-        <Button title={t("home.logout")} onPress={() => void handleLogout()} variant="secondary" />
-        <Button
-          title={t("home.logoutAll")}
-          onPress={() => void handleLogoutAll()}
-          variant="danger"
-        />
-      </View>
+      {navigation ? (
+        <View style={styles.quickLinks}>
+          <Pressable
+            onPress={() => navigation.navigate("Transactions")}
+            accessibilityRole="button"
+            accessibilityLabel={t("home.transactionsLink")}
+            style={[styles.quickLink, { backgroundColor: colors.primary }]}
+          >
+            <Text style={[styles.quickLinkText, { color: colors.onPrimary }]}>
+              {t("home.transactionsLink")}
+            </Text>
+          </Pressable>
+          <Pressable
+            onPress={() => navigation.navigate("Budgets")}
+            accessibilityRole="button"
+            accessibilityLabel={t("home.budgetsLink")}
+            style={[styles.quickLink, { backgroundColor: colors.surface, borderColor: colors.border }]}
+          >
+            <Text style={[styles.quickLinkText, { color: colors.text }]}>
+              {t("home.budgetsLink")}
+            </Text>
+          </Pressable>
+        </View>
+      ) : null}
     </Screen>
   );
 }
@@ -263,5 +245,13 @@ const styles = StyleSheet.create({
   legendName: { flex: 1, fontSize: 14 },
   legendValue: { fontSize: 13 },
   chartLegend: { flexDirection: "row", gap: 20 },
-  actions: { gap: 10, marginTop: 8 },
+  quickLinks: { flexDirection: "row", gap: 10, marginTop: 4 },
+  quickLink: {
+    flex: 1,
+    borderRadius: 12,
+    borderWidth: 1,
+    paddingVertical: 12,
+    alignItems: "center",
+  },
+  quickLinkText: { fontSize: 14, fontWeight: "700" },
 });
