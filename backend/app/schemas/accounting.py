@@ -93,7 +93,7 @@ def journal_entry_public(
     entry: dict[str, Any], accounts_by_id: dict[str, dict[str, Any]]
 ) -> dict[str, Any]:
     """Serialize an entry; ``accounts_by_id`` maps str(id) -> ledger account."""
-    lines = []
+    lines: list[JournalLinePublic] = []
     total = ZERO
     for line in entry["lines"]:
         account = accounts_by_id.get(str(line["account_id"]), {})
@@ -101,20 +101,20 @@ def journal_entry_public(
         credit = from_decimal128(line["credit"])
         total += debit
         lines.append(
-            {
-                "account_id": str(line["account_id"]),
-                "code": account.get("code", "?"),
-                "name": account.get("name", "?"),
-                "label": line.get("label"),
-                "debit": format_amount(debit),
-                "credit": format_amount(credit),
-                "vat_rate": line.get("vat_rate"),
-                "vat_amount": (
+            JournalLinePublic(
+                account_id=str(line["account_id"]),
+                code=account.get("code", "?"),
+                name=account.get("name", "?"),
+                label=line.get("label"),
+                debit=format_amount(debit),
+                credit=format_amount(credit),
+                vat_rate=line.get("vat_rate"),
+                vat_amount=(
                     format_amount(from_decimal128(line["vat_amount"]))
                     if line.get("vat_amount") is not None
                     else None
                 ),
-            }
+            )
         )
     return JournalEntryPublic(
         id=str(entry["_id"]),
