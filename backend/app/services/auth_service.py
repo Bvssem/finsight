@@ -35,9 +35,11 @@ from app.core.tokens import (
     utcnow,
 )
 from app.repositories.categories import CategoriesRepository
+from app.repositories.ledger_accounts import LedgerAccountsRepository
 from app.repositories.refresh_tokens import RefreshTokensRepository
 from app.repositories.users import UsersRepository
 from app.schemas.auth import user_public
+from app.services.accounting_service import seed_ledger_accounts
 from app.services.audit_service import AuditService
 from app.services.categories_service import seed_default_categories
 
@@ -51,11 +53,13 @@ class AuthService:
         refresh_tokens: RefreshTokensRepository,
         audit: AuditService,
         categories: CategoriesRepository | None = None,
+        ledger_accounts: LedgerAccountsRepository | None = None,
     ) -> None:
         self._users = users
         self._refresh_tokens = refresh_tokens
         self._audit = audit
         self._categories = categories
+        self._ledger_accounts = ledger_accounts
 
     # ------------------------------------------------------------------ register
 
@@ -98,6 +102,13 @@ class AuthService:
                 seed_default_categories(self._categories, user["_id"])
             except Exception:
                 current_app.logger.warning("Failed to seed default categories", exc_info=True)
+        # Seed the chart of accounts for the double-entry journal (Sprint 7,
+        # best effort like the categories).
+        if self._ledger_accounts is not None:
+            try:
+                seed_ledger_accounts(self._ledger_accounts, user["_id"])
+            except Exception:
+                current_app.logger.warning("Failed to seed ledger accounts", exc_info=True)
         return {"user": user_public(user), **self._issue_session(user, request)}
 
     # ------------------------------------------------------------------ login
