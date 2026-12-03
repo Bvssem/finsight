@@ -39,6 +39,8 @@ const CODE_TO_KEY: Record<string, FrKey> = {
   bank_provider_unknown: "bank.error.bank_provider_unknown",
   document_invalid_type: "errors.default",
   document_too_large: "errors.default",
+  ocr_unavailable: "receipts.error.ocr_unavailable",
+  ocr_unsupported_type: "receipts.error.ocr_unsupported_type",
 };
 
 export function mapApiErrorToFrench(error: unknown): string {
