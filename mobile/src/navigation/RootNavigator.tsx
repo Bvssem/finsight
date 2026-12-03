@@ -20,6 +20,9 @@ import { ImportsScreen } from "../screens/imports/ImportsScreen";
 import { BankScreen } from "../screens/bank/BankScreen";
 import { ReceiptsScreen } from "../screens/receipts/ReceiptsScreen";
 import { ReportsScreen } from "../screens/reports/ReportsScreen";
+import { AccountingScreen } from "../screens/accounting/AccountingScreen";
+import { JournalScreen } from "../screens/journal/JournalScreen";
+import { AssetsScreen } from "../screens/assets/AssetsScreen";
 import { SettingsScreen } from "../screens/settings/SettingsScreen";
 import { t } from "../i18n/fr";
 import type {
@@ -109,6 +112,21 @@ function AppNavigator() {
         name="Reports"
         component={ReportsScreen}
         options={{ title: t("reports.title") }}
+      />
+      <AppStack.Screen
+        name="Accounting"
+        component={AccountingScreen}
+        options={{ title: t("accounting.title") }}
+      />
+      <AppStack.Screen
+        name="Journal"
+        component={JournalScreen}
+        options={{ title: t("journal.title") }}
+      />
+      <AppStack.Screen
+        name="AssetsScreen"
+        component={AssetsScreen}
+        options={{ title: t("assets.title") }}
       />
     </AppStack.Navigator>
   );
