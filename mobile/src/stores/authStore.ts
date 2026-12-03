@@ -27,6 +27,8 @@ interface AuthState {
   logout: () => Promise<void>;
   logoutAllDevices: () => Promise<void>;
   setSession: (user: AuthUser, tokens: AuthTokens) => Promise<void>;
+  /** Replace the cached profile after a rename (tokens unchanged). */
+  updateUser: (user: AuthUser) => void;
   clearSession: () => Promise<void>;
 }
 
@@ -85,6 +87,11 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     await SecureStore.setItemAsync(REFRESH_TOKEN_KEY, tokens.refreshToken);
     await SecureStore.setItemAsync(USER_KEY, JSON.stringify(user));
     set({ status: "authenticated", user });
+  },
+
+  updateUser: (user) => {
+    void SecureStore.setItemAsync(USER_KEY, JSON.stringify(user));
+    set({ user });
   },
 
   clearSession: async () => {
