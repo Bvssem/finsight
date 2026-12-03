@@ -32,6 +32,10 @@ export type AppStackParamList = {
   Imports: undefined;
   /** Bank connections: link, sync, unlink (Sprint 5). */
   Bank: undefined;
+  /** Receipt OCR: upload, scan, attach (Sprint 6). */
+  Receipts: undefined;
+  /** Monthly expense report: JSON + PDF export (Sprint 6). */
+  Reports: undefined;
 };
 
 /** Navigation-only prop types (screens stay unit-testable without route props). */
@@ -61,6 +65,14 @@ export type ImportsNavigationProp = NativeStackScreenProps<
   "Imports"
 >["navigation"];
 export type BankNavigationProp = NativeStackScreenProps<AppStackParamList, "Bank">["navigation"];
+export type ReceiptsNavigationProp = NativeStackScreenProps<
+  AppStackParamList,
+  "Receipts"
+>["navigation"];
+export type ReportsNavigationProp = NativeStackScreenProps<
+  AppStackParamList,
+  "Reports"
+>["navigation"];
 
 export type TransactionFormScreenProps = NativeStackScreenProps<
   AppStackParamList,

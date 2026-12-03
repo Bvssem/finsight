@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from flask import current_app
+
 from app.db.mongo import get_db
 from app.repositories.accounts import AccountsRepository
 from app.repositories.audit_logs import AuditLogsRepository
@@ -24,6 +26,9 @@ from app.services.categories_service import CategoryService
 from app.services.documents_service import DocumentsService
 from app.services.entities_service import EntityService
 from app.services.import_service import ImportService
+from app.services.ocr_engine import OcrEngine
+from app.services.receipt_service import ReceiptService
+from app.services.report_service import ReportService
 from app.services.stats_service import StatsService
 from app.services.transactions_service import TransactionService
 from app.services.users_service import UsersService
@@ -140,5 +145,32 @@ def get_documents_service() -> DocumentsService:
     return DocumentsService(
         documents=DocumentsRepository(db),
         transactions=TransactionsRepository(db),
+        audit=AuditService(AuditLogsRepository(db)),
+    )
+
+
+def get_receipt_service() -> ReceiptService:
+    """Build a ReceiptService bound to the current application's database.
+
+    The OCR engine language comes from the app config (``fra`` by default,
+    falling back to ``eng`` when the traineddata file is missing).
+    """
+    db = get_db()
+    return ReceiptService(
+        documents=DocumentsRepository(db),
+        transactions=TransactionsRepository(db),
+        categories=CategoriesRepository(db),
+        engine=OcrEngine(language=current_app.config["OCR_LANGUAGE"]),
+        audit=AuditService(AuditLogsRepository(db)),
+    )
+
+
+def get_report_service() -> ReportService:
+    """Build a ReportService bound to the current application's database."""
+    db = get_db()
+    return ReportService(
+        stats=StatsRepository(db),
+        categories=CategoriesRepository(db),
+        users=UsersRepository(db),
         audit=AuditService(AuditLogsRepository(db)),
     )

@@ -1,0 +1,285 @@
+/**
+ * Receipts screen (French UI): photo upload, OCR scan, parsed fields and
+ * suggested transaction matches with one-tap linking.
+ */
+import { useState } from "react";
+import {
+  ActivityIndicator,
+  FlatList,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
+import * as ImagePicker from "expo-image-picker";
+import { Button } from "../../components/ui/Button";
+import { ErrorBanner } from "../../components/ui/ErrorBanner";
+import { Screen } from "../../components/ui/Screen";
+import { useAttachReceipt, useScanReceipt } from "../../hooks/useReceipts";
+import { useDeleteDocument, useDocuments, useUploadDocument } from "../../hooks/useDocuments";
+import { mapApiErrorToFrench } from "../../i18n/errors";
+import { t, type FrKey } from "../../i18n/fr";
+import { formatDateFr } from "../../utils/dates";
+import { formatTnd } from "../../utils/money";
+import { useTheme } from "../../theme/ThemeProvider";
+import type { DocumentItem, ReceiptScan } from "../../api/types";
+
+const STATUS_LABEL: Record<ReceiptScan["status"], FrKey> = {
+  parsed: "receipts.status.parsed",
+  partial: "receipts.status.partial",
+  unparsed: "receipts.status.unparsed",
+};
+
+const IMAGE_TYPES = new Set(["image/jpeg", "image/png"]);
+
+export function ReceiptsScreen() {
+  const { colors } = useTheme();
+  const query = useDocuments();
+  const documents: DocumentItem[] = query.data ?? [];
+
+  const uploadMutation = useUploadDocument();
+  const scanMutation = useScanReceipt();
+  const attachMutation = useAttachReceipt();
+  const deleteMutation = useDeleteDocument();
+
+  /** Latest scan per document id (the document list stays the source of truth for links). */
+  const [scans, setScans] = useState<Record<string, ReceiptScan>>({});
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [linkDone, setLinkDone] = useState<string | null>(null);
+
+  const addReceipt = async () => {
+    setActionError(null);
+    setLinkDone(null);
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ["images"],
+      base64: true,
+      quality: 0.85,
+    });
+    if (result.canceled) return;
+    const asset = result.assets[0];
+    const base64 = asset.base64;
+    if (base64 === null || base64 === undefined || base64 === "") return;
+    const filename = asset.fileName ?? (asset.uri.split("/").pop() ?? "recu.jpg");
+
+    try {
+      const document = await uploadMutation.mutateAsync({
+        filename,
+        contentBase64: base64,
+      });
+      // Auto-scan images right after upload (JPEG/PNG only).
+      if (IMAGE_TYPES.has(document.contentType)) {
+        const scanResult = await scanMutation.mutateAsync(document.id);
+        setScans((current) => ({ ...current, [document.id]: scanResult }));
+      }
+    } catch {
+      setActionError(mapApiErrorToFrench(uploadMutation.error ?? scanMutation.error));
+    }
+  };
+
+  const scan = async (documentId: string) => {
+    setActionError(null);
+    try {
+      const result = await scanMutation.mutateAsync(documentId);
+      setScans((current) => ({ ...current, [documentId]: result }));
+    } catch {
+      setActionError(mapApiErrorToFrench(scanMutation.error));
+    }
+  };
+
+  const attach = async (documentId: string, transactionId: string) => {
+    setActionError(null);
+    setLinkDone(null);
+    try {
+      await attachMutation.mutateAsync({ documentId, transactionId });
+      setLinkDone(t("receipts.linkDone"));
+      setScans((current) => {
+        const next = { ...current };
+        delete next[documentId];
+        return next;
+      });
+    } catch {
+      setActionError(mapApiErrorToFrench(attachMutation.error));
+    }
+  };
+
+  const statusColor = (status: ReceiptScan["status"]) =>
+    status === "parsed" ? colors.success : status === "partial" ? colors.warning : colors.danger;
+
+  const renderScanCard = (document: DocumentItem) => {
+    const scanResult = scans[document.id];
+    if (scanResult === undefined) return null;
+    return (
+      <View style={styles.scanCard}>
+        <View style={styles.scanHeader}>
+          <Text style={[styles.scanBadge, { color: statusColor(scanResult.status) }]}>
+            {t(STATUS_LABEL[scanResult.status])}
+          </Text>
+          <Text style={[styles.scanMeta, { color: colors.textMuted }]}>
+            {formatDateFr(scanResult.scannedAt)}
+          </Text>
+        </View>
+        <Text style={[styles.scanField, { color: colors.text }]}>
+          {scanResult.merchant !== null
+            ? t("receipts.merchant").replace("{merchant}", scanResult.merchant)
+            : t("receipts.noMerchant")}
+        </Text>
+        <Text style={[styles.scanField, { color: colors.text }]}>
+          {scanResult.amount !== null ? formatTnd(scanResult.amount) : t("receipts.noAmount")}
+          {scanResult.date !== null ? ` · ${formatDateFr(scanResult.date)}` : ""}
+        </Text>
+
+        <Text style={[styles.scanSection, { color: colors.primary }]}>
+          {t("receipts.matchesSection")}
+        </Text>
+        {scanResult.matches.length === 0 ? (
+          <Text style={[styles.scanMeta, { color: colors.textMuted }]}>
+            {t("receipts.noMatches")}
+          </Text>
+        ) : (
+          scanResult.matches.map((match) => (
+            <View key={match.id} style={styles.matchRow}>
+              <View style={styles.matchInfo}>
+                <Text style={[styles.matchTitle, { color: colors.text }]}>
+                  {match.category !== null ? match.category.name : "—"}
+                </Text>
+                <Text style={[styles.scanMeta, { color: colors.textMuted }]}>
+                  {formatDateFr(match.date)} · {formatTnd(match.amount)}
+                </Text>
+              </View>
+              <Button
+                title={`${t("receipts.link")} · ${formatTnd(match.amount)}`}
+                onPress={() => void attach(document.id, match.id)}
+                loading={
+                  attachMutation.isPending && attachMutation.variables?.transactionId === match.id
+                }
+                variant="secondary"
+              />
+            </View>
+          ))
+        )}
+      </View>
+    );
+  };
+
+  return (
+    <Screen scroll style={styles.screen}>
+      <Text style={[styles.title, { color: colors.text }]}>{t("receipts.title")}</Text>
+      <Text style={[styles.subtitle, { color: colors.textMuted }]}>{t("receipts.subtitle")}</Text>
+
+      <Button
+        title={t("receipts.add")}
+        onPress={() => void addReceipt()}
+        loading={uploadMutation.isPending || scanMutation.isPending}
+      />
+      <Text style={[styles.hint, { color: colors.textMuted }]}>{t("receipts.pdfHint")}</Text>
+      <ErrorBanner message={actionError} />
+      {linkDone !== null ? (
+        <Text style={[styles.success, { color: colors.success }]}>{linkDone}</Text>
+      ) : null}
+
+      <Text style={[styles.section, { color: colors.primary }]}>{t("receipts.listSection")}</Text>
+      {query.isPending ? (
+        <View style={styles.center}>
+          <ActivityIndicator color={colors.primary} />
+        </View>
+      ) : query.isError ? (
+        <View style={styles.center}>
+          <Text style={[styles.emptyTitle, { color: colors.textMuted }]}>{t("common.error")}</Text>
+          <Button
+            title={t("common.retry")}
+            onPress={() => void query.refetch()}
+            variant="secondary"
+          />
+        </View>
+      ) : documents.length === 0 ? (
+        <View style={styles.center}>
+          <Text style={[styles.emptyTitle, { color: colors.text }]}>{t("receipts.emptyTitle")}</Text>
+          <Text style={[styles.emptyHint, { color: colors.textMuted }]}>
+            {t("receipts.emptyHint")}
+          </Text>
+        </View>
+      ) : (
+        <FlatList
+          data={documents}
+          keyExtractor={(item) => item.id}
+          scrollEnabled={false}
+          renderItem={({ item }) => (
+            <View style={[styles.card, { backgroundColor: colors.surface }]}>
+              <View style={styles.cardHeader}>
+                <Text style={[styles.cardTitle, { color: colors.text }]} numberOfLines={1}>
+                  {item.filename}
+                </Text>
+                {item.transactionId !== null ? (
+                  <Text style={[styles.badge, { color: colors.success }]}>
+                    {t("receipts.linked")}
+                  </Text>
+                ) : IMAGE_TYPES.has(item.contentType) ? (
+                  <Pressable
+                    onPress={() => void scan(item.id)}
+                    accessibilityRole="button"
+                    accessibilityLabel={t("receipts.scan")}
+                    disabled={scanMutation.isPending}
+                    style={styles.scanButton}
+                  >
+                    <Text style={[styles.scanAction, { color: colors.primary }]}>
+                      {scanMutation.isPending && scanMutation.variables === item.id
+                        ? t("receipts.scanPending")
+                        : t("receipts.scan")}
+                    </Text>
+                  </Pressable>
+                ) : null}
+              </View>
+              <Text style={[styles.cardMeta, { color: colors.textMuted }]}>
+                {item.contentType} · {formatDateFr(item.uploadedAt)}
+              </Text>
+              {renderScanCard(item)}
+              <Button
+                title={t("common.delete")}
+                onPress={() => void deleteMutation.mutateAsync(item.id).catch(() => undefined)}
+                variant="danger"
+              />
+            </View>
+          )}
+        />
+      )}
+    </Screen>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { gap: 10 },
+  title: { fontSize: 24, fontWeight: "700", marginTop: 8 },
+  subtitle: { fontSize: 14 },
+  hint: { fontSize: 12 },
+  section: { fontSize: 13, fontWeight: "700", textTransform: "uppercase", marginTop: 18 },
+  center: { alignItems: "center", paddingVertical: 32, gap: 8 },
+  emptyTitle: { fontSize: 17, fontWeight: "600" },
+  emptyHint: { fontSize: 14 },
+  success: { fontSize: 13, fontWeight: "600" },
+  card: { borderRadius: 12, padding: 14, gap: 8 },
+  cardHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    gap: 8,
+    alignItems: "center",
+  },
+  cardTitle: { flex: 1, fontSize: 15, fontWeight: "600" },
+  badge: { fontSize: 13, fontWeight: "700" },
+  cardMeta: { fontSize: 12 },
+  scanButton: { paddingVertical: 4, paddingHorizontal: 8 },
+  scanAction: { fontSize: 13, fontWeight: "700" },
+  scanCard: {
+    gap: 6,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: "#94A3B8",
+    paddingTop: 8,
+  },
+  scanHeader: { flexDirection: "row", justifyContent: "space-between" },
+  scanBadge: { fontSize: 13, fontWeight: "700" },
+  scanMeta: { fontSize: 12 },
+  scanField: { fontSize: 14, fontWeight: "600" },
+  scanSection: { fontSize: 12, fontWeight: "700", textTransform: "uppercase", marginTop: 4 },
+  matchRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+  matchInfo: { flex: 1, gap: 2 },
+  matchTitle: { fontSize: 14, fontWeight: "600" },
+});

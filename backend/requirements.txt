@@ -19,3 +19,4 @@ openpyxl==3.1.5
 pytesseract==0.3.13
 reportlab==5.1.2
 scikit-learn==1.9.1
+Pillow==13.0.0

@@ -125,3 +125,29 @@ class TransactionsRepository(BaseRepository):
             {"external_id": 1},
         )
         return {document["external_id"] for document in cursor}
+
+    # ----------------------------------------------------- receipt matching (Sprint 6)
+
+    def list_amount_matches(
+        self,
+        user_id: ObjectId,
+        amount: Any,
+        *,
+        date_from: datetime | None = None,
+        date_to: datetime | None = None,
+        limit: int = 20,
+    ) -> list[dict[str, Any]]:
+        """Expense transactions matching an OCR amount exactly (TND).
+
+        ``amount`` is a BSON Decimal128. The optional date window (inclusive)
+        comes from the receipt matching tolerance; the service re-ranks the
+        candidates by date proximity.
+        """
+        query: dict[str, Any] = {"user_id": user_id, "type": "expense", "amount": amount}
+        if date_from is not None or date_to is not None:
+            query["date"] = {}
+            if date_from is not None:
+                query["date"]["$gte"] = date_from
+            if date_to is not None:
+                query["date"]["$lte"] = date_to
+        return list(self._collection.find(query).sort("date", -1).limit(limit))

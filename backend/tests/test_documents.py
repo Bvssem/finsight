@@ -1,6 +1,7 @@
 """Documents API tests: GridFS upload/download/delete, sniffing, IDOR, audit."""
 
 from __future__ import annotations
+
 import base64
 import io
 

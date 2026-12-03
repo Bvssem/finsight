@@ -555,3 +555,39 @@ export interface DocumentItem {
   transactionId: string | null;
   uploadedAt: string;
 }
+
+// --- Receipt OCR (Sprint 6) ----------------------------------------------
+
+export interface ReceiptScan {
+  document: DocumentItem;
+  status: "parsed" | "partial" | "unparsed";
+  merchant: string | null;
+  date: string | null;
+  amount: string | null;
+  text: string;
+  scannedAt: string;
+  matches: Transaction[];
+}
+
+// --- Expense reports (Sprint 6) -------------------------------------------
+
+export interface ReportCategoryLine {
+  categoryId: string | null;
+  name: string;
+  color: string;
+  count: number;
+  total: string;
+  /** Share of the monthly total, 0..1 (4 decimals). */
+  share: number;
+}
+
+export interface ExpenseReport {
+  month: string;
+  monthTitle: string;
+  currency: string;
+  period: { dateFrom: string; dateTo: string };
+  total: string;
+  count: number;
+  categories: ReportCategoryLine[];
+  generatedAt: string;
+}

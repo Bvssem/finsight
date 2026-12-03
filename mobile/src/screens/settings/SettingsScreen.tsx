@@ -1,7 +1,7 @@
 /**
  * Settings screen (French UI): profile rename, password change with session
- * rotation, theme mode (system / light / dark), data tools (imports, bank)
- * and session actions.
+ * rotation, theme mode (system / light / dark), data tools (imports, bank,
+ * receipts, reports) and session actions.
  */
 import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
@@ -225,6 +225,16 @@ export function SettingsScreen({ navigation }: { navigation?: SettingsNavigation
           <Button
             title={t("settings.bankLink")}
             onPress={() => navigation.navigate("Bank")}
+            variant="secondary"
+          />
+          <Button
+            title={t("settings.receiptsLink")}
+            onPress={() => navigation.navigate("Receipts")}
+            variant="secondary"
+          />
+          <Button
+            title={t("settings.reportsLink")}
+            onPress={() => navigation.navigate("Reports")}
             variant="secondary"
           />
         </>
