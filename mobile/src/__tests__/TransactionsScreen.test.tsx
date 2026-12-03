@@ -73,7 +73,7 @@ describe("TransactionsScreen", () => {
     expect(getByText("Toutes")).toBeOnTheScreen();
     expect(getByText("Dépenses")).toBeOnTheScreen();
     expect(getByText("Revenus")).toBeOnTheScreen();
-    expect(getByRole("button", { name: "Ajouter")).toBeOnTheScreen();
+    expect(getByRole("button", { name: "Ajouter" })).toBeOnTheScreen();
     await waitFor(() => {
       expect(getByText("Aucune transaction")).toBeOnTheScreen();
     });
@@ -133,7 +133,7 @@ describe("TransactionsScreen", () => {
     await waitFor(() => {
       expect(getByText("Une erreur est survenue")).toBeOnTheScreen();
     });
-    expect(getByRole("button", { name: "Réessayer")).toBeOnTheScreen();
+    expect(getByRole("button", { name: "Réessayer" })).toBeOnTheScreen();
   });
 
   it("navigates to the transaction form", async () => {

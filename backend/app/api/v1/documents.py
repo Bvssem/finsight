@@ -151,7 +151,7 @@ def download_document(document_id: str):
     )
     response = Response(content, mimetype=metadata["content_type"])
     response.headers["Content-Disposition"] = (
-        f"inline; filename=\"{metadata['filename'].replace('"', '')}\""
+        f"inline; filename=\"{metadata['filename'].replace('\"', '')}\""
     )
     response.headers["Cache-Control"] = "private, max-age=0, no-store"
     return response
