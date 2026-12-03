@@ -41,6 +41,15 @@ const CODE_TO_KEY: Record<string, FrKey> = {
   document_too_large: "errors.default",
   ocr_unavailable: "receipts.error.ocr_unavailable",
   ocr_unsupported_type: "receipts.error.ocr_unsupported_type",
+  ledger_account_not_found: "errors.default",
+  journal_lines: "journal.validation.lines",
+  journal_unbalanced: "journal.validation.unbalanced",
+  journal_line_one_side: "journal.validation.oneSide",
+  vat_rate_invalid: "journal.validation.vatRate",
+  vat_amount_required: "journal.validation.vatAmount",
+  asset_name_taken: "assets.error.nameTaken",
+  asset_not_found: "errors.default",
+  asset_value_invalid: "assets.error.value",
 };
 
 export function mapApiErrorToFrench(error: unknown): string {
