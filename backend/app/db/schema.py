@@ -295,6 +295,84 @@ BANK_LINKS_VALIDATOR: dict[str, Any] = {
     }
 }
 
+LEDGER_ACCOUNTS_VALIDATOR: dict[str, Any] = {
+    "$jsonSchema": {
+        "bsonType": "object",
+        "required": ["user_id", "code", "name", "type", "created_at", "updated_at", "version"],
+        "properties": {
+            "user_id": {"bsonType": "objectId"},
+            "code": {"bsonType": "string", "pattern": "^[0-9]{1,6}$"},
+            "name": {"bsonType": "string", "minLength": 1, "maxLength": 60},
+            "type": {"enum": ["asset", "liability", "equity", "income", "expense"]},
+            "created_at": {"bsonType": "date"},
+            "updated_at": {"bsonType": "date"},
+            "version": {"bsonType": "int", "minimum": 1},
+        },
+    }
+}
+
+JOURNAL_ENTRIES_VALIDATOR: dict[str, Any] = {
+    "$jsonSchema": {
+        "bsonType": "object",
+        "required": ["user_id", "date", "lines", "created_at", "updated_at", "version"],
+        "properties": {
+            "user_id": {"bsonType": "objectId"},
+            "date": {"bsonType": "date"},
+            "reference": {"bsonType": ["null", "string"], "maxLength": 40},
+            "note": {"bsonType": ["null", "string"], "maxLength": 500},
+            "lines": {
+                "bsonType": "array",
+                "minItems": 2,
+                "maxItems": 8,
+                "items": {
+                    "bsonType": "object",
+                    "required": ["account_id", "debit", "credit"],
+                    "properties": {
+                        "account_id": {"bsonType": "objectId"},
+                        "label": {"bsonType": ["null", "string"], "maxLength": 120},
+                        "debit": {"bsonType": "decimal"},
+                        "credit": {"bsonType": "decimal"},
+                        "vat_rate": {"bsonType": ["null", "int"]},
+                        "vat_amount": {"bsonType": ["null", "decimal"]},
+                    },
+                },
+            },
+            "created_at": {"bsonType": "date"},
+            "updated_at": {"bsonType": "date"},
+            "version": {"bsonType": "int", "minimum": 1},
+        },
+    }
+}
+
+ASSETS_VALIDATOR: dict[str, Any] = {
+    "$jsonSchema": {
+        "bsonType": "object",
+        "required": [
+            "user_id",
+            "name",
+            "purchase_value",
+            "salvage_value",
+            "purchase_date",
+            "useful_years",
+            "created_at",
+            "updated_at",
+            "version",
+        ],
+        "properties": {
+            "user_id": {"bsonType": "objectId"},
+            "name": {"bsonType": "string", "minLength": 1, "maxLength": 60},
+            "description": {"bsonType": ["null", "string"], "maxLength": 300},
+            "purchase_value": {"bsonType": "decimal"},
+            "salvage_value": {"bsonType": "decimal"},
+            "purchase_date": {"bsonType": "date"},
+            "useful_years": {"bsonType": "int", "minimum": 1, "maximum": 50},
+            "created_at": {"bsonType": "date"},
+            "updated_at": {"bsonType": "date"},
+            "version": {"bsonType": "int", "minimum": 1},
+        },
+    }
+}
+
 COLLECTION_VALIDATORS: dict[str, dict[str, Any]] = {
     "users": USERS_VALIDATOR,
     "refresh_tokens": REFRESH_TOKENS_VALIDATOR,
@@ -306,6 +384,9 @@ COLLECTION_VALIDATORS: dict[str, dict[str, Any]] = {
     "accounts": ACCOUNTS_VALIDATOR,
     "imports": IMPORTS_VALIDATOR,
     "bank_links": BANK_LINKS_VALIDATOR,
+    "ledger_accounts": LEDGER_ACCOUNTS_VALIDATOR,
+    "journal_entries": JOURNAL_ENTRIES_VALIDATOR,
+    "assets": ASSETS_VALIDATOR,
 }
 
 # (index keys, index options) per collection.
@@ -367,6 +448,21 @@ COLLECTION_INDEXES: dict[str, list[tuple[dict[str, int], dict[str, Any]]]] = {
         ({"user_id": 1, "name": 1}, {"unique": True, "name": "ux_accounts_user_name"}),
         ({"user_id": 1, "entity_id": 1}, {"name": "ix_accounts_user_entity"}),
         ({"user_id": 1, "archived": 1}, {"name": "ix_accounts_user_archived"}),
+    ],
+    "ledger_accounts": [
+        (
+            {"user_id": 1, "code": 1},
+            {"unique": True, "name": "ux_ledger_accounts_user_code"},
+        ),
+        ({"user_id": 1, "type": 1}, {"name": "ix_ledger_accounts_user_type"}),
+    ],
+    "journal_entries": [
+        ({"user_id": 1, "date": -1, "_id": -1}, {"name": "ix_journal_user_date"}),
+        ({"user_id": 1, "lines.account_id": 1}, {"name": "ix_journal_user_line_account"}),
+    ],
+    "assets": [
+        ({"user_id": 1, "name": 1}, {"unique": True, "name": "ux_assets_user_name"}),
+        ({"user_id": 1, "purchase_date": -1}, {"name": "ix_assets_user_purchase_date"}),
     ],
 }
 

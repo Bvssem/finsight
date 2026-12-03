@@ -132,6 +132,10 @@ class BaseConfig:
         self.OCR_LANGUAGE = _env_str("OCR_LANGUAGE", "fra")
         self.OCR_MATCH_DAYS = _env_int("OCR_MATCH_DAYS", 3)
 
+        # Accounting (Sprint 7): line count bounds of a journal entry.
+        self.JOURNAL_MIN_LINES = _env_int("JOURNAL_MIN_LINES", 2)
+        self.JOURNAL_MAX_LINES = _env_int("JOURNAL_MAX_LINES", 8)
+
     def validate(self) -> None:
         """Refuse to start when security-critical settings are missing or weak."""
         secret = self.JWT_SECRET_KEY
