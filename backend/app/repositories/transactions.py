@@ -26,6 +26,13 @@ class TransactionsRepository(BaseRepository):
         document["_id"] = result.inserted_id
         return document
 
+    def insert_many(self, documents: list[dict[str, Any]]) -> list[ObjectId]:
+        """Bulk insert (imports, bank sync); returns the inserted ids in order."""
+        if not documents:
+            return []
+        result = self._collection.insert_many(documents)
+        return list(result.inserted_ids)
+
     def find_by_id_for_user(
         self, transaction_id: ObjectId, user_id: ObjectId
     ) -> dict[str, Any] | None:
@@ -37,6 +44,7 @@ class TransactionsRepository(BaseRepository):
         *,
         type: str | None = None,
         category_id: ObjectId | None = None,
+        account_id: ObjectId | None = None,
         date_from: datetime | None = None,
         date_to: datetime | None = None,
         page: int = 1,
@@ -52,6 +60,8 @@ class TransactionsRepository(BaseRepository):
             query["type"] = type
         if category_id is not None:
             query["category_id"] = category_id
+        if account_id is not None:
+            query["account_id"] = account_id
         if date_from is not None or date_to is not None:
             date_range: dict[str, datetime] = {}
             if date_from is not None:
@@ -90,3 +100,28 @@ class TransactionsRepository(BaseRepository):
 
     def count_for_category(self, user_id: ObjectId, category_id: ObjectId) -> int:
         return self._collection.count_documents({"user_id": user_id, "category_id": category_id})
+
+    def count_for_account(self, user_id: ObjectId, account_id: ObjectId) -> int:
+        return self._collection.count_documents({"user_id": user_id, "account_id": account_id})
+
+    # ------------------------------------------------- imports & bank (Sprint 5)
+
+    def delete_by_import_for_user(self, user_id: ObjectId, import_id: ObjectId) -> int:
+        """Delete every transaction created by one import (rollback).
+
+        Returns the number of deleted documents.
+        """
+        result: DeleteResult = self._collection.delete_many(
+            {"user_id": user_id, "import_id": import_id}
+        )
+        return result.deleted_count
+
+    def existing_external_ids(self, user_id: ObjectId, external_ids: list[str]) -> set[str]:
+        """Which of ``external_ids`` already exist for this user (sync dedupe)."""
+        if not external_ids:
+            return set()
+        cursor = self._collection.find(
+            {"user_id": user_id, "external_id": {"$in": external_ids}},
+            {"external_id": 1},
+        )
+        return {document["external_id"] for document in cursor}

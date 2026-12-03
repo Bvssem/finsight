@@ -42,6 +42,22 @@ class UsersRepository(BaseRepository):
         """Persist the incremented failure count and optional lockout expiry."""
         self._update(user_id, {"failed_login_attempts": attempts, "locked_until": locked_until})
 
+    def update_full_name(self, user_id: ObjectId, full_name: str) -> dict[str, Any] | None:
+        """Rename the user; returns the updated document (None if gone)."""
+        return self._collection.find_one_and_update(
+            {"_id": user_id},
+            {"$set": {"full_name": full_name}, "$inc": {"version": 1}},
+            return_document=True,
+        )
+
+    def update_password(self, user_id: ObjectId, password_hash: str) -> dict[str, Any] | None:
+        """Store a new argon2id hash; returns the updated document (None if gone)."""
+        return self._collection.find_one_and_update(
+            {"_id": user_id},
+            {"$set": {"password_hash": password_hash}, "$inc": {"version": 1}},
+            return_document=True,
+        )
+
     def _update(self, user_id: ObjectId, fields: dict[str, Any]) -> UpdateResult:
         """Update fields, bumping the document version (server-side versioning)."""
         return self._collection.update_one(

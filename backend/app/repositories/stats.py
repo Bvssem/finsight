@@ -85,3 +85,51 @@ class StatsRepository(BaseRepository):
                 ]
             )
         )
+
+    def flows_for_account(self, user_id: ObjectId, account_id: ObjectId) -> list[dict[str, Any]]:
+        """Income/expense totals of ALL transactions linked to one account.
+
+        ``[{"_id": "income", "total": Decimal128}, …]`` — no date window: an
+        account balance covers the account's whole history.
+        """
+        return list(
+            self._collection.aggregate(
+                [
+                    {"$match": {"user_id": user_id, "account_id": account_id}},
+                    {
+                        "$group": {
+                            "_id": "$type",
+                            "total": {"$sum": "$amount"},
+                        }
+                    },
+                ]
+            )
+        )
+
+    def flows_by_account(
+        self, user_id: ObjectId, account_ids: list[ObjectId]
+    ) -> list[dict[str, Any]]:
+        """Income/expense totals grouped by account (one query for lists).
+
+        ``[{"_id": {"account_id": …, "type": …}, "total": Decimal128}, …]``.
+        """
+        if not account_ids:
+            return []
+        return list(
+            self._collection.aggregate(
+                [
+                    {
+                        "$match": {
+                            "user_id": user_id,
+                            "account_id": {"$in": account_ids, "$ne": None},
+                        }
+                    },
+                    {
+                        "$group": {
+                            "_id": {"account_id": "$account_id", "type": "$type"},
+                            "total": {"$sum": "$amount"},
+                        }
+                    },
+                ]
+            )
+        )
