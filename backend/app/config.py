@@ -63,7 +63,10 @@ class BaseConfig:
         self.DEBUG = False
         self.TESTING = False
         self.JSON_SORT_KEYS = False
-        self.MAX_CONTENT_LENGTH = 1024 * 1024  # 1 MiB default for JSON bodies
+        # Upper bound for ANY request body: JSON stays well under this, while
+        # multipart uploads (CSV/Excel imports, receipt documents) may use the
+        # full budget. Per-feature limits are enforced in the services.
+        self.MAX_CONTENT_LENGTH = 16 * 1024 * 1024  # 16 MiB
 
         # Database
         self.MONGO_URI = _env_str("MONGO_URI", "mongodb://localhost:27017")
@@ -108,6 +111,19 @@ class BaseConfig:
 
         # Statistics: dashboard window (months, matching StatsQuery bounds)
         self.STATS_MAX_MONTHS = _env_int("STATS_MAX_MONTHS", 12)
+
+        # CSV/Excel imports (Sprint 5)
+        self.IMPORT_MAX_FILE_BYTES = _env_int("IMPORT_MAX_FILE_BYTES", 2 * 1024 * 1024)  # 2 MiB
+        self.IMPORT_MAX_ROWS = _env_int("IMPORT_MAX_ROWS", 500)
+
+        # GridFS documents (receipts etc., Sprint 5)
+        self.DOCUMENT_MAX_FILE_BYTES = _env_int("DOCUMENT_MAX_FILE_BYTES", 10 * 1024 * 1024)
+        self.DOCUMENT_ALLOWED_TYPES = _env_list(
+            "DOCUMENT_ALLOWED_TYPES", "image/jpeg,image/png,application/pdf"
+        )
+
+        # Bank sandbox sync (Sprint 5): months of history a sync fetches.
+        self.BANK_SYNC_MONTHS = _env_int("BANK_SYNC_MONTHS", 3)
 
     def validate(self) -> None:
         """Refuse to start when security-critical settings are missing or weak."""

@@ -6,11 +6,13 @@ import hashlib
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from flask import current_app, request
+from bson import ObjectId
+from flask import Request, current_app, request
 from flask_jwt_extended import create_access_token, create_refresh_token, get_jti
 
 from app.constants import ErrorCode
 from app.core.errors import ApiError
+from app.core.http import client_ip, client_user_agent
 
 
 def utcnow() -> datetime:
@@ -68,3 +70,26 @@ def issue_token_pair(
         "family_id": refresh_jti,  # first token of a session family
     }
     return response, metadata
+
+
+def build_refresh_record(
+    user_id: str | ObjectId, metadata: dict[str, Any], request: Request
+) -> dict[str, Any]:
+    """Build a refresh-token persistence record (hash only, never the token).
+
+    Shared by the auth service (login/register/refresh) and the users service
+    (password change re-issues the current session).
+    """
+    return {
+        "token_hash": metadata["token_hash"],
+        "user_id": user_id,
+        "jti": metadata["jti"],
+        "family_id": metadata["family_id"],
+        "expires_at": metadata["expires_at"],
+        "created_at": utcnow(),
+        "revoked": False,
+        "revoked_at": None,
+        "replaced_by": None,
+        "ip": client_ip(request),
+        "user_agent": client_user_agent(request),
+    }
