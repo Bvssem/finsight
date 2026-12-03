@@ -12,6 +12,7 @@ import { Button } from "../../components/ui/Button";
 import { ErrorBanner } from "../../components/ui/ErrorBanner";
 import { Screen } from "../../components/ui/Screen";
 import { TextField } from "../../components/ui/TextField";
+import { useAccounts } from "../../hooks/useAccounts";
 import { useCategories } from "../../hooks/useCategories";
 import {
   useCreateTransaction,
@@ -37,6 +38,7 @@ const transactionSchema = z.object({
       error: t("transactionForm.validation.amountTooLarge"),
     }),
   categoryId: z.string(),
+  accountId: z.string(),
   note: z.string().max(500, { error: t("transactionForm.validation.noteTooLong") }),
   date: z
     .string()
@@ -54,6 +56,7 @@ export function TransactionFormScreen({ navigation, route }: TransactionFormScre
   const { colors } = useTheme();
 
   const categoriesQuery = useCategories();
+  const accountsQuery = useAccounts(false); // active accounts only
   const existingQuery = useTransaction(editing ? transactionId : undefined);
   const createMutation = useCreateTransaction();
   const updateMutation = useUpdateTransaction();
@@ -82,17 +85,20 @@ export function TransactionFormScreen({ navigation, route }: TransactionFormScre
         type: existing?.type ?? "expense",
         amount: existing ? existing.amount.replace(".", ",") : "",
         categoryId: existing?.category?.id ?? "",
+        accountId: existing?.account?.id ?? "",
         note: existing?.note ?? "",
         date: existing ? isoToFrDate(existing.date) : "",
       }}
       categories={categoriesQuery.data ?? []}
       categoriesLoading={categoriesQuery.isPending}
+      accounts={accountsQuery.data?.items ?? []}
       submitting={createMutation.isPending || updateMutation.isPending}
       onSubmit={(values) => {
         const payload = {
           type: values.type,
           amount: toApiAmount(parseAmountInput(values.amount) as number),
           categoryId: values.categoryId === "" ? null : values.categoryId,
+          accountId: values.accountId === "" ? null : values.accountId,
           note: values.note.trim() === "" ? null : values.note.trim(),
           date: frDateToIso(values.date),
         };
@@ -117,6 +123,7 @@ interface FormProps {
   defaultValues: TransactionFormValues;
   categories: { id: string; name: string; kind: TransactionType; color: string }[];
   categoriesLoading: boolean;
+  accounts: { id: string; name: string; type: string }[];
   submitting: boolean;
   onSubmit: (values: TransactionFormValues) => Promise<unknown>;
   serverError: string | null;
@@ -240,6 +247,56 @@ function TransactionForm(props: FormProps) {
                   >
                     <View style={[styles.categoryDot, { backgroundColor: category.color }]} />
                     <Text style={{ color: colors.text, fontSize: 13 }}>{category.name}</Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          )}
+        />
+
+        <Text style={[styles.label, { color: colors.text }]}>
+          {t("transactionForm.accountLabel")}
+        </Text>
+        <Controller
+          control={control}
+          name="accountId"
+          render={({ field: { onChange, value } }) => (
+            <View style={styles.categoryWrap}>
+              <Pressable
+                onPress={() => onChange("")}
+                accessibilityRole="button"
+                accessibilityLabel={t("transactionForm.noAccount")}
+                accessibilityState={{ selected: value === "" }}
+                style={[
+                  styles.categoryChip,
+                  {
+                    backgroundColor: value === "" ? colors.primaryMuted : colors.surface,
+                    borderColor: value === "" ? colors.primary : colors.border,
+                  },
+                ]}
+              >
+                <Text style={{ color: colors.text, fontSize: 13 }}>
+                  {t("transactionForm.noAccount")}
+                </Text>
+              </Pressable>
+              {props.accounts.map((account) => {
+                const active = value === account.id;
+                return (
+                  <Pressable
+                    key={account.id}
+                    onPress={() => onChange(active ? "" : account.id)}
+                    accessibilityRole="button"
+                    accessibilityLabel={account.name}
+                    accessibilityState={{ selected: active }}
+                    style={[
+                      styles.categoryChip,
+                      {
+                        backgroundColor: active ? colors.primaryMuted : colors.surface,
+                        borderColor: active ? colors.primary : colors.border,
+                      },
+                    ]}
+                  >
+                    <Text style={{ color: colors.text, fontSize: 13 }}>{account.name}</Text>
                   </Pressable>
                 );
               })}
