@@ -18,6 +18,8 @@ import { AccountFormScreen } from "../screens/accounts/AccountFormScreen";
 import { EntitiesScreen } from "../screens/entities/EntitiesScreen";
 import { ImportsScreen } from "../screens/imports/ImportsScreen";
 import { BankScreen } from "../screens/bank/BankScreen";
+import { ReceiptsScreen } from "../screens/receipts/ReceiptsScreen";
+import { ReportsScreen } from "../screens/reports/ReportsScreen";
 import { SettingsScreen } from "../screens/settings/SettingsScreen";
 import { t } from "../i18n/fr";
 import type {
@@ -97,6 +99,16 @@ function AppNavigator() {
         name="Bank"
         component={BankScreen}
         options={{ title: t("bank.title") }}
+      />
+      <AppStack.Screen
+        name="Receipts"
+        component={ReceiptsScreen}
+        options={{ title: t("receipts.title") }}
+      />
+      <AppStack.Screen
+        name="Reports"
+        component={ReportsScreen}
+        options={{ title: t("reports.title") }}
       />
     </AppStack.Navigator>
   );
