@@ -160,7 +160,7 @@ BUDGET_MONTHS_FUTURE = 12
 
 
 # Per-endpoint rate limits (Flask-Limiter syntax, keyed on client IP).
-# Read from the environment so tests and tune them can tune them.
+# Read from the environment so tests and deployments can tune them.
 AUTH_RATE_LIMITS: dict[str, str] = {
     "login": os.environ.get("RATELIMIT_AUTH_LOGIN", "10 per minute"),
     "register": os.environ.get("RATELIMIT_AUTH_REGISTER", "10 per hour"),

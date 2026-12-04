@@ -41,3 +41,7 @@ python_version = "3.12"
 [[tool.mypy.overrides]]
 module = ["flasgger.*", "flask_talisman.*", "pytesseract.*"]
 ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = ["openpyxl.*", "reportlab.*"]
+ignore_missing_imports = true
