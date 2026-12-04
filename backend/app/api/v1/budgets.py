@@ -2,17 +2,18 @@
 
 Budgets cap the expenses of a calendar month — per category or globally
 (``category_id`` null). Responses embed live progress computed from the
-transactions of the month.
+transactions of the month. Creating or updating a budget under the
+month's existing spend re-evaluates the alerts immediately (Sprint 8).
 """
 
 from __future__ import annotations
 
 from bson import ObjectId
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, current_app, jsonify, request
 from flask_jwt_extended import get_jwt_identity, jwt_required
 from pydantic import ValidationError
 
-from app.api.dependencies import get_budgets_service
+from app.api.dependencies import get_budgets_service, get_notifications_service
 from app.constants import ErrorCode
 from app.core.errors import ApiError
 from app.core.http import parse_json_body
@@ -26,6 +27,14 @@ def _object_id_or_422(raw_id: str) -> ObjectId:
     if not ObjectId.is_valid(raw_id):
         raise ApiError(422, ErrorCode.INVALID_ID, "The id is malformed.")
     return ObjectId(raw_id)
+
+
+def _reevaluate_budget_alerts(user_id: ObjectId) -> None:
+    """Re-check thresholds; absorb failures (the budget write succeeded)."""
+    try:
+        get_notifications_service().evaluate_budgets(user_id)
+    except Exception:
+        current_app.logger.warning("Budget alert evaluation failed for user %s", user_id)
 
 
 @bp.get("")
@@ -102,9 +111,9 @@ def create_budget():
       422: {description: validation_error / category_not_found / category_kind_mismatch}
     """
     body = parse_json_body(BudgetCreate)
-    result = get_budgets_service().create(
-        user_id=ObjectId(get_jwt_identity()), data=body, request=request
-    )
+    user_id = ObjectId(get_jwt_identity())
+    result = get_budgets_service().create(user_id=user_id, data=body, request=request)
+    _reevaluate_budget_alerts(user_id)
     return jsonify(result), 201
 
 
@@ -153,12 +162,14 @@ def update_budget(budget_id: str):
       422: {description: invalid_id / validation_error}
     """
     body = parse_json_body(BudgetUpdate)
+    user_id = ObjectId(get_jwt_identity())
     result = get_budgets_service().update(
-        user_id=ObjectId(get_jwt_identity()),
+        user_id=user_id,
         budget_id=_object_id_or_422(budget_id),
         data=body,
         request=request,
     )
+    _reevaluate_budget_alerts(user_id)
     return jsonify(result), 200
 
 
