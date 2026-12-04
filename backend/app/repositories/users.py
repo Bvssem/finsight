@@ -1,7 +1,8 @@
-"""User repository."""
+"""User repository.
 
 from __future__ import annotations
 
+import re
 from datetime import datetime
 from typing import Any
 
@@ -63,4 +64,58 @@ class UsersRepository(BaseRepository):
         return self._collection.update_one(
             {"_id": user_id},
             {"$set": {**fields, "updated_at": utcnow()}, "$inc": {"version": 1}},
+        )
+
+    # ------------------------------------------------- admin console (Sprint 8)
+
+    def list_users(
+        self, *, page: int = 1, page_size: int = 20, q: str | None = None
+    ) -> tuple[list[dict[str, Any]], int]:
+        """Newest-registered users first, with an optional email/full-name search.
+
+        The search term is regex-escaped and applied as a case-insensitive
+        substring, so user input is never interpreted as a pattern.
+        """
+        query: dict[str, Any] = {}
+        if q:
+            pattern = re.escape(q.strip())
+            query["$or"] = [
+                {"email": {"$regex": pattern, "$options": "i"}},
+                {"full_name": {"$regex": pattern, "$options": "i"}},
+            ]
+        total = self._collection.count_documents(query)
+        documents = list(
+            self._collection.find(query)
+            .sort("created_at", -1)
+            .skip((page - 1) * page_size)
+            .limit(page_size)
+        )
+        return documents, total
+
+    def count_all(self) -> int:
+        return self._collection.count_documents({})
+
+    def count_admins(self) -> int:
+        return self._collection.count_documents({"role": "admin"})
+
+    def count_active(self) -> int:
+        return self._collection.count_documents({"is_active": True})
+
+    def count_new_since(self, since: datetime) -> int:
+        return self._collection.count_documents({"created_at": {"$gte": since}})
+
+    def set_role(self, user_id: ObjectId, role: str) -> dict[str, Any] | None:
+        """Change the role; returns the updated document (None if gone)."""
+        return self._collection.find_one_and_update(
+            {"_id": user_id},
+            {"$set": {"role": role}, "$inc": {"version": 1}},
+            return_document=True,
+        )
+
+    def set_active(self, user_id: ObjectId, is_active: bool) -> dict[str, Any] | None:
+        """Enable/disable the account; returns the updated document (None if gone)."""
+        return self._collection.find_one_and_update(
+            {"_id": user_id},
+            {"$set": {"is_active": is_active}, "$inc": {"version": 1}},
+            return_document=True,
         )
