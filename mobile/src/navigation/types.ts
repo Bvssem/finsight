@@ -42,6 +42,12 @@ export type AppStackParamList = {
   Journal: undefined;
   /** Fixed assets with depreciation (Sprint 7). */
   AssetsScreen: undefined;
+  /** Notification center: budget alerts + preferences (Sprint 8). */
+  Notifications: undefined;
+  /** Branch / ATM locator around the user (Sprint 8). */
+  Branches: undefined;
+  /** Admin console: stats, users, audit (Sprint 8, admin role). */
+  Admin: undefined;
 };
 
 /** Navigation-only prop types (screens stay unit-testable without route props). */
@@ -91,6 +97,18 @@ export type AssetsNavigationProp = NativeStackScreenProps<
   AppStackParamList,
   "AssetsScreen"
 >["navigation"];
+
+export type NotificationsNavigationProp = NativeStackScreenProps<
+  AppStackParamList,
+  "Notifications"
+>["navigation"];
+
+export type BranchesNavigationProp = NativeStackScreenProps<
+  AppStackParamList,
+  "Branches"
+>["navigation"];
+
+export type AdminNavigationProp = NativeStackScreenProps<AppStackParamList, "Admin">["navigation"];
 
 export type TransactionFormScreenProps = NativeStackScreenProps<
   AppStackParamList,
