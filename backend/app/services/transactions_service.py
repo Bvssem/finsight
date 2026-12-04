@@ -8,6 +8,7 @@ BSON ``Decimal128`` — never floats. Every repository call filters on
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
 from typing import Any
 
 from bson import ObjectId
@@ -221,13 +222,13 @@ class TransactionService:
         return parsed
 
     def _categories_for(
-        self, user_id: ObjectId, documents: list[dict[str, Any]]
+        self, user_id: ObjectId, documents: Sequence[dict[str, Any]]
     ) -> dict[str, dict[str, Any]]:
         ids = [doc["category_id"] for doc in documents if doc.get("category_id") is not None]
         return self._categories.find_by_ids_for_user(user_id, ids)
 
     def _accounts_for(
-        self, user_id: ObjectId, documents: list[dict[str, Any]]
+        self, user_id: ObjectId, documents: Sequence[dict[str, Any]]
     ) -> dict[str, dict[str, Any]]:
         ids = [doc["account_id"] for doc in documents if doc.get("account_id") is not None]
         return self._accounts.find_by_ids_for_user(user_id, ids)
