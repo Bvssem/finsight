@@ -9,6 +9,7 @@ from app.repositories.accounts import AccountsRepository
 from app.repositories.assets import AssetsRepository
 from app.repositories.audit_logs import AuditLogsRepository
 from app.repositories.bank_links import BankLinksRepository
+from app.repositories.branches import BranchesRepository
 from app.repositories.budgets import BudgetsRepository
 from app.repositories.categories import CategoriesRepository
 from app.repositories.documents import DocumentsRepository
@@ -16,25 +17,34 @@ from app.repositories.entities import EntitiesRepository
 from app.repositories.imports import ImportsRepository
 from app.repositories.journal_entries import JournalEntriesRepository
 from app.repositories.ledger_accounts import LedgerAccountsRepository
+from app.repositories.notifications import (
+    NotificationSettingsRepository,
+    NotificationsRepository,
+)
 from app.repositories.refresh_tokens import RefreshTokensRepository
 from app.repositories.stats import StatsRepository
 from app.repositories.transactions import TransactionsRepository
 from app.repositories.users import UsersRepository
 from app.services.accounting_service import AccountingService
 from app.services.accounts_service import AccountService
+from app.services.admin_service import AdminService
 from app.services.assets_service import AssetsService
 from app.services.audit_service import AuditService
 from app.services.auth_service import AuthService
 from app.services.bank_service import BankService
+from app.services.branches_service import BranchesService
 from app.services.budgets_service import BudgetsService
 from app.services.categories_service import CategoryService
 from app.services.documents_service import DocumentsService
 from app.services.entities_service import EntityService
 from app.services.import_service import ImportService
+from app.services.ml_service import MlService
+from app.services.notifications_service import NotificationsService
 from app.services.ocr_engine import OcrEngine
 from app.services.receipt_service import ReceiptService
 from app.services.report_service import ReportService
 from app.services.stats_service import StatsService
+from app.services.sync_service import SyncService
 from app.services.transactions_service import TransactionService
 from app.services.users_service import UsersService
 
@@ -197,5 +207,57 @@ def get_assets_service() -> AssetsService:
     db = get_db()
     return AssetsService(
         assets=AssetsRepository(db),
+        audit=AuditService(AuditLogsRepository(db)),
+    )
+
+
+def get_ml_service() -> MlService:
+    """Build an MlService bound to the current application's database."""
+    db = get_db()
+    return MlService(
+        transactions=TransactionsRepository(db),
+        categories=CategoriesRepository(db),
+    )
+
+
+def get_notifications_service() -> NotificationsService:
+    """Build a NotificationsService bound to the current application's database."""
+    db = get_db()
+    return NotificationsService(
+        notifications=NotificationsRepository(db),
+        settings=NotificationSettingsRepository(db),
+        budgets=BudgetsRepository(db),
+        categories=CategoriesRepository(db),
+        stats=StatsRepository(db),
+    )
+
+
+def get_branches_service() -> BranchesService:
+    """Build a BranchesService bound to the current application's database."""
+    return BranchesService(branches=BranchesRepository(get_db()))
+
+
+def get_sync_service() -> SyncService:
+    """Build a SyncService bound to the current application's database."""
+    db = get_db()
+    return SyncService(
+        transactions_repo=TransactionsRepository(db),
+        transactions=get_transaction_service(),
+        audit=AuditService(AuditLogsRepository(db)),
+    )
+
+
+def get_admin_service() -> AdminService:
+    """Build an AdminService bound to the current application's database."""
+    db = get_db()
+    return AdminService(
+        users=UsersRepository(db),
+        transactions=TransactionsRepository(db),
+        budgets=BudgetsRepository(db),
+        imports=ImportsRepository(db),
+        journal_entries=JournalEntriesRepository(db),
+        assets=AssetsRepository(db),
+        audit_logs=AuditLogsRepository(db),
+        refresh_tokens=RefreshTokensRepository(db),
         audit=AuditService(AuditLogsRepository(db)),
     )
