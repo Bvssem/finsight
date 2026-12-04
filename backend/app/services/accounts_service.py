@@ -10,6 +10,7 @@ keep their history but reject new transaction links.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from decimal import Decimal
 from typing import Any
 
@@ -207,7 +208,7 @@ class AccountService:
         return parsed
 
     def _entities_for(
-        self, user_id: ObjectId, documents: list[dict[str, Any]]
+        self, user_id: ObjectId, documents: Sequence[dict[str, Any]]
     ) -> dict[str, dict[str, Any]]:
         ids = [doc["entity_id"] for doc in documents if doc.get("entity_id") is not None]
         return self._entities.find_by_ids_for_user(user_id, ids)

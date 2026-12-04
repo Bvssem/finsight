@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import csv
 import io
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
@@ -214,7 +215,7 @@ class ImportService:
         user_id: ObjectId,
         source: str,
         filename: str,
-        rows: list[ParsedRow],
+        rows: Sequence[ParsedRow],
         account_id: ObjectId | None,
         request: Request,
     ) -> dict[str, Any] | None:
@@ -305,7 +306,7 @@ class ImportService:
             return False
         return True
 
-    def _parse_rows(self, source: str, data: bytes) -> list[dict[str, str]]:
+    def _parse_rows(self, source: str, data: bytes) -> Sequence[dict[str, str]]:
         """Read the file into raw row dicts keyed by logical column name."""
         if source == "csv":
             text = data.decode("utf-8-sig")  # tolerate a BOM from Excel exports
@@ -339,7 +340,7 @@ class ImportService:
         ]
 
     @staticmethod
-    def _map_headers(header_row: list[str]) -> dict[str, int]:
+    def _map_headers(header_row: Sequence[str]) -> dict[str, int]:
         """Map the physical header cells to logical column names."""
         mapping: dict[str, int] = {}
         for index, cell in enumerate(header_row):
@@ -365,7 +366,7 @@ class ImportService:
         user_id: ObjectId,
         source: str,
         filename: str,
-        rows: list[dict[str, str]],
+        rows: Sequence[dict[str, str]],
         account_id: ObjectId | None,
         request: Request,
     ) -> dict[str, Any]:

@@ -86,15 +86,16 @@ class DocumentsService:
         ):
             raise ApiError(404, ErrorCode.NOT_FOUND, "Transaction not found.")
 
+        safe_name = self._sanitize_filename(filename)
         metadata = {
             "user_id": user_id,
-            "filename": self._sanitize_filename(filename),
+            "filename": safe_name,
             "content_type": content_type,
             "sha256": hashlib.sha256(data).hexdigest(),
             "transaction_id": transaction_id,
         }
         stored = self._documents.upload(
-            data, filename=metadata["filename"], metadata=metadata, content_type=content_type
+            data, filename=safe_name, metadata=metadata, content_type=content_type
         )
         self._audit.log(
             AuditAction.DOCUMENT_UPLOAD,
