@@ -14,6 +14,7 @@ import { Screen } from "../../components/ui/Screen";
 import { TextField } from "../../components/ui/TextField";
 import { useAccounts } from "../../hooks/useAccounts";
 import { useCategories } from "../../hooks/useCategories";
+import { useCategorySuggestions } from "../../hooks/useMl";
 import {
   useCreateTransaction,
   useTransaction,
@@ -135,6 +136,7 @@ function TransactionForm(props: FormProps) {
   const {
     control,
     handleSubmit,
+    setValue,
     formState: { isSubmitting },
   } = useForm<TransactionFormValues>({
     resolver: zodResolver(transactionSchema),
@@ -142,7 +144,15 @@ function TransactionForm(props: FormProps) {
   });
 
   const selectedType = useWatch({ control, name: "type" });
+  const noteValue = useWatch({ control, name: "note" });
   const relevantCategories = props.categories.filter((c) => c.kind === selectedType);
+
+  // ML smart categorization (Sprint 8): debounced suggestions for the note
+  // being typed; tapping a chip applies the category to the form.
+  const mlQuery = useCategorySuggestions(noteValue ?? "", selectedType);
+  const suggestions = mlQuery.trained
+    ? mlQuery.suggestions.filter((item) => item.kind === selectedType)
+    : [];
 
   const submit = handleSubmit(async (values) => {
     try {
@@ -308,14 +318,38 @@ function TransactionForm(props: FormProps) {
           control={control}
           name="note"
           render={({ field: { onChange, onBlur, value }, fieldState: { error } }) => (
-            <TextField
-              label={t("transactionForm.noteLabel")}
-              value={value}
-              onChangeText={onChange}
-              onBlur={onBlur}
-              error={error?.message}
-              multiline
-            />
+            <>
+              <TextField
+                label={t("transactionForm.noteLabel")}
+                value={value}
+                onChangeText={onChange}
+                onBlur={onBlur}
+                error={error?.message}
+                multiline
+              />
+              {suggestions.length > 0 ? (
+                <View style={styles.suggestionRow}>
+                  <Text style={{ color: colors.textMuted, fontSize: 12 }}>
+                    {t("ml.suggestions")}
+                  </Text>
+                  <View style={styles.suggestionChips}>
+                    {suggestions.map((item) => (
+                      <Pressable
+                        key={item.categoryId}
+                        accessibilityRole="button"
+                        accessibilityLabel={`${t("ml.apply")} ${item.name}`}
+                        onPress={() => setValue("categoryId", item.categoryId)}
+                        style={[styles.suggestionChip, { backgroundColor: item.color }]}
+                      >
+                        <Text style={{ color: "#FFFFFF", fontSize: 12 }}>
+                          {`${item.name} · ${Math.round(item.confidence * 100)} %`}
+                        </Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                </View>
+              ) : null}
+            </>
           )}
         />
 
@@ -382,6 +416,13 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
   },
   categoryDot: { width: 10, height: 10, borderRadius: 5 },
+  suggestionRow: { marginTop: 8, gap: 6 },
+  suggestionChips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  suggestionChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 14,
+  },
   spacer: { height: 12 },
   center: { flex: 1, alignItems: "center", justifyContent: "center", gap: 12 },
 });
