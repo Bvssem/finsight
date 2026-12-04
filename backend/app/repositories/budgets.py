@@ -66,3 +66,7 @@ class BudgetsRepository(BaseRepository):
     def count_for_category(self, user_id: ObjectId, category_id: ObjectId) -> int:
         """Budgets referencing a category (blocks category deletion)."""
         return self._collection.count_documents({"user_id": user_id, "category_id": category_id})
+
+    def count_all(self) -> int:
+        """Total budgets across all users (admin console)."""
+        return self._collection.count_documents({})

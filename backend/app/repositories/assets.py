@@ -46,3 +46,7 @@ class AssetsRepository(BaseRepository):
     def delete_for_user(self, asset_id: ObjectId, user_id: ObjectId) -> bool:
         result: DeleteResult = self._collection.delete_one({"_id": asset_id, "user_id": user_id})
         return result.deleted_count == 1
+
+    def count_all(self) -> int:
+        """Total assets across all users (admin console)."""
+        return self._collection.count_documents({})
