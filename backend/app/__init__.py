@@ -51,6 +51,7 @@ def create_app(config: str | Mapping[str, Any] | BaseConfig | None = None) -> Fl
 
     # Import after configuration is ready (modules may read settings at import).
     from app.core.errors import register_error_handlers
+    from app.core.security import register_api_cache_policy
     from app.db.mongo import init_db
     from app.extensions import init_extensions
 
@@ -61,6 +62,7 @@ def create_app(config: str | Mapping[str, Any] | BaseConfig | None = None) -> Fl
 
     register_blueprints(app)
     register_error_handlers(app)
+    register_api_cache_policy(app)
 
     app.logger.info("FinSight API started (env=%s)", app.config["APP_ENV"])
     return app

@@ -61,6 +61,8 @@ class AuditAction(StrEnum):
     ASSET_CREATE = "asset.create"
     ASSET_DELETE = "asset.delete"
     ACCOUNTING_EXPORT = "accounting.export"
+    # Offline sync (Sprint 8)
+    SYNC_PUSH = "sync.push"
     ROLE_CHANGE = "admin.role_change"
     USER_DISABLED = "admin.user_disabled"
     USER_ENABLED = "admin.user_enabled"
@@ -140,6 +142,8 @@ class ErrorCode:
     ASSET_VALUE_INVALID = "asset_value_invalid"
     ASSET_YEARS_INVALID = "asset_years_invalid"
     YEAR_INVALID = "year_invalid"
+    # Offline sync / admin console (Sprint 8)
+    SELF_MODIFICATION_FORBIDDEN = "self_modification_forbidden"
 
 
 #: Entity kinds: the app separates personal and professional finances.
@@ -156,7 +160,7 @@ BUDGET_MONTHS_FUTURE = 12
 
 
 # Per-endpoint rate limits (Flask-Limiter syntax, keyed on client IP).
-# Read from the environment so tests and deployments can tune them.
+# Read from the environment so tests and tune them can tune them.
 AUTH_RATE_LIMITS: dict[str, str] = {
     "login": os.environ.get("RATELIMIT_AUTH_LOGIN", "10 per minute"),
     "register": os.environ.get("RATELIMIT_AUTH_REGISTER", "10 per hour"),
@@ -206,3 +210,31 @@ DEFAULT_LEDGER_ACCOUNTS: tuple[tuple[str, str, str], ...] = (
     ("661", "Charges d'intérêts", "expense"),
     ("681", "Dotations aux amortissements", "expense"),
 )
+
+# ------------------------------------------------------------------ Sprint 8
+
+# ML smart categorization (Naive Bayes over transaction notes).
+#: Minimum labelled transactions before a model is trained for a user.
+ML_MIN_TRAINING_SAMPLES = 5
+#: Minimum transactions per class for the class to be scored.
+ML_MIN_SAMPLES_PER_CLASS = 2
+#: Suggestions returned per request.
+ML_MAX_SUGGESTIONS = 3
+#: Training set size cap (newest transactions kept).
+ML_MAX_TRAINING_SAMPLES = 2000
+
+# Notifications.
+#: Page size cap for GET /notifications.
+NOTIFICATIONS_MAX_PAGE_SIZE = 100
+
+# Bank branch / ATM locator (sandbox demo catalog, Sprint 8).
+BRANCH_TYPES: tuple[str, ...] = ("branch", "atm")
+BRANCH_DEFAULT_RADIUS_KM = 25.0
+BRANCH_MAX_RADIUS_KM = 100.0
+BRANCH_MAX_RESULTS = 50
+
+# Offline synchronization.
+#: Maximum queued mutations per sync push.
+SYNC_MAX_ITEMS = 100
+#: Default pull page size.
+SYNC_DEFAULT_PAGE_SIZE = 100
