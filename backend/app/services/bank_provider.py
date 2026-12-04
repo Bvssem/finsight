@@ -192,7 +192,7 @@ PROVIDERS: dict[str, BankProvider] = {
 }
 
 
-def provider_catalog() -> list[dict[str, str]]:
+def provider_catalog() -> list[dict[str, str | bool]]:
     """The available providers, for GET /bank/providers."""
     return [
         {"id": provider.id, "name": provider.name, "sandbox": provider.id == "sandbox"}

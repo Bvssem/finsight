@@ -43,7 +43,7 @@ class BankService:
     # -------------------------------------------------------------- providers
 
     @staticmethod
-    def list_providers() -> list[dict[str, str]]:
+    def list_providers() -> list[dict[str, str | bool]]:
         return provider_catalog()
 
     # ------------------------------------------------------------------ links

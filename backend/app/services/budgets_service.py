@@ -8,6 +8,7 @@ the lists and this module always agree on the spend of a month.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
@@ -212,7 +213,7 @@ class BudgetsService:
         return MonthSpend(total, by_category)
 
     def _categories_for(
-        self, user_id: ObjectId, documents: list[dict[str, Any]]
+        self, user_id: ObjectId, documents: Sequence[dict[str, Any]]
     ) -> dict[str, dict[str, Any]]:
         ids = [doc["category_id"] for doc in documents if doc.get("category_id") is not None]
         return self._categories.find_by_ids_for_user(user_id, ids)
