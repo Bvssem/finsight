@@ -48,8 +48,19 @@ class TransactionService:
     # ------------------------------------------------------------------ create
 
     def create(
-        self, *, user_id: ObjectId, data: TransactionCreate, request: Request
+        self,
+        *,
+        user_id: ObjectId,
+        data: TransactionCreate,
+        request: Request,
+        client_uuid: str | None = None,
     ) -> dict[str, Any]:
+        """Create one transaction.
+
+        ``client_uuid`` (offline sync) is stored for idempotency: a queued
+        mutation replayed after a flaky connection is recognized instead of
+        being applied twice.
+        """
         category_id = self._resolve_category(user_id, data.category_id, data.type)
         account_id = self._resolve_account(user_id, data.account_id)
 
@@ -67,6 +78,8 @@ class TransactionService:
             "updated_at": now,
             "version": 1,
         }
+        if client_uuid is not None:
+            document["client_uuid"] = client_uuid
         transaction = self._transactions.insert(document)
         self._audit.log(
             AuditAction.TRANSACTION_CREATE,
@@ -167,6 +180,10 @@ class TransactionService:
         self._audit.log(AuditAction.TRANSACTION_DELETE, user_id=user_id, request=request)
 
     # ------------------------------------------------------------------ helpers
+
+    def serialize(self, user_id: ObjectId, transaction: dict[str, Any]) -> dict[str, Any]:
+        """Public serialization of one transaction (sync pull, batch results)."""
+        return self._serialize(user_id, transaction)
 
     def _resolve_category(
         self, user_id: ObjectId, category_id: str | None, expected_type: str

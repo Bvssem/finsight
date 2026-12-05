@@ -136,7 +136,9 @@ export function SettingsScreen({ navigation }: { navigation?: SettingsNavigation
       />
       <ErrorBanner message={profileError} />
       {profileSaved ? (
-        <Text style={[styles.success, { color: colors.success }]}>{t("settings.profileSaved")}</Text>
+        <Text style={[styles.success, { color: colors.success }]}>
+          {t("settings.profileSaved")}
+        </Text>
       ) : null}
 
       <Text style={[styles.section, { color: colors.primary }]}>
@@ -212,9 +214,7 @@ export function SettingsScreen({ navigation }: { navigation?: SettingsNavigation
         })}
       </View>
 
-      <Text style={[styles.section, { color: colors.primary }]}>
-        {t("settings.dataSection")}
-      </Text>
+      <Text style={[styles.section, { color: colors.primary }]}>{t("settings.dataSection")}</Text>
       {navigation ? (
         <>
           <Button
@@ -252,13 +252,34 @@ export function SettingsScreen({ navigation }: { navigation?: SettingsNavigation
             onPress={() => navigation.navigate("AssetsScreen")}
             variant="secondary"
           />
+          <Button
+            title={t("settings.notificationsLink")}
+            onPress={() => navigation.navigate("Notifications")}
+            variant="secondary"
+          />
+          <Button
+            title={t("settings.branchesLink")}
+            onPress={() => navigation.navigate("Branches")}
+            variant="secondary"
+          />
+          {user?.role === "admin" ? (
+            <Button
+              title={t("settings.adminLink")}
+              onPress={() => navigation.navigate("Admin")}
+              variant="secondary"
+            />
+          ) : null}
         </>
       ) : null}
 
       <Text style={[styles.section, { color: colors.primary }]}>
         {t("settings.sessionSection")}
       </Text>
-      <Button title={t("settings.logout")} onPress={() => void handleLogout()} variant="secondary" />
+      <Button
+        title={t("settings.logout")}
+        onPress={() => void handleLogout()}
+        variant="secondary"
+      />
       <Button
         title={t("settings.logoutAll")}
         onPress={() => void handleLogoutAll()}

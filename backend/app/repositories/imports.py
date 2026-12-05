@@ -52,3 +52,7 @@ class ImportsRepository(BaseRepository):
             {"$set": {"status": "rolled_back", "updated_at": utcnow()}, "$inc": {"version": 1}},
             return_document=True,
         )
+
+    def count_all(self) -> int:
+        """Total imports across all users (admin console)."""
+        return self._collection.count_documents({})

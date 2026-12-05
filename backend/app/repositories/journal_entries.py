@@ -130,3 +130,7 @@ class JournalEntriesRepository(BaseRepository):
                 ]
             )
         )
+
+    def count_all(self) -> int:
+        """Total journal entries across all users (admin console)."""
+        return self._collection.count_documents({})

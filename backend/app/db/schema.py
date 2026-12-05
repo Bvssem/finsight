@@ -137,6 +137,7 @@ TRANSACTIONS_VALIDATOR: dict[str, Any] = {
             "date": {"bsonType": "date"},
             "import_id": {"bsonType": "objectId"},
             "external_id": {"bsonType": "string", "maxLength": 100},
+            "client_uuid": {"bsonType": "string", "maxLength": 64},
             "created_at": {"bsonType": "date"},
             "updated_at": {"bsonType": "date"},
             "version": {"bsonType": "int", "minimum": 1},
@@ -373,6 +374,67 @@ ASSETS_VALIDATOR: dict[str, Any] = {
     }
 }
 
+# Notifications (Sprint 8): budget alerts raised when a month's spend
+# crosses a budget's warning threshold or limit.
+NOTIFICATIONS_VALIDATOR: dict[str, Any] = {
+    "$jsonSchema": {
+        "bsonType": "object",
+        "required": [
+            "user_id",
+            "type",
+            "title",
+            "body",
+            "dedupe_key",
+            "read_at",
+            "created_at",
+        ],
+        "properties": {
+            "user_id": {"bsonType": "objectId"},
+            "type": {"enum": ["budget_alert"]},
+            "title": {"bsonType": "string", "minLength": 1, "maxLength": 120},
+            "body": {"bsonType": "string", "minLength": 1, "maxLength": 400},
+            "data": {"bsonType": "object"},
+            "dedupe_key": {"bsonType": "string", "minLength": 1, "maxLength": 140},
+            "read_at": {"bsonType": ["null", "date"]},
+            "created_at": {"bsonType": "date"},
+        },
+    }
+}
+
+# Per-user notification preferences (Sprint 8).
+NOTIFICATION_SETTINGS_VALIDATOR: dict[str, Any] = {
+    "$jsonSchema": {
+        "bsonType": "object",
+        "required": ["user_id", "budget_alerts", "weekly_report", "created_at", "updated_at"],
+        "properties": {
+            "user_id": {"bsonType": "objectId"},
+            "budget_alerts": {"bsonType": "bool"},
+            "weekly_report": {"bsonType": "bool"},
+            "created_at": {"bsonType": "date"},
+            "updated_at": {"bsonType": "date"},
+        },
+    }
+}
+
+# Bank branches / ATMs (Sprint 8): sandbox demo catalog tied to the demo
+# bank provider; coordinates are approximate city-center sample locations.
+BRANCHES_VALIDATOR: dict[str, Any] = {
+    "$jsonSchema": {
+        "bsonType": "object",
+        "required": ["provider", "name", "type", "city", "address", "lat", "lng", "created_at"],
+        "properties": {
+            "provider": {"bsonType": "string", "minLength": 1, "maxLength": 32},
+            "name": {"bsonType": "string", "minLength": 1, "maxLength": 80},
+            "type": {"enum": ["branch", "atm"]},
+            "city": {"bsonType": "string", "minLength": 1, "maxLength": 60},
+            "address": {"bsonType": "string", "minLength": 1, "maxLength": 120},
+            "lat": {"bsonType": "double", "minimum": -90, "maximum": 90},
+            "lng": {"bsonType": "double", "minimum": -180, "maximum": 180},
+            "created_at": {"bsonType": "date"},
+        },
+    }
+}
+
 COLLECTION_VALIDATORS: dict[str, dict[str, Any]] = {
     "users": USERS_VALIDATOR,
     "refresh_tokens": REFRESH_TOKENS_VALIDATOR,
@@ -387,6 +449,9 @@ COLLECTION_VALIDATORS: dict[str, dict[str, Any]] = {
     "ledger_accounts": LEDGER_ACCOUNTS_VALIDATOR,
     "journal_entries": JOURNAL_ENTRIES_VALIDATOR,
     "assets": ASSETS_VALIDATOR,
+    "notifications": NOTIFICATIONS_VALIDATOR,
+    "notification_settings": NOTIFICATION_SETTINGS_VALIDATOR,
+    "branches": BRANCHES_VALIDATOR,
 }
 
 # (index keys, index options) per collection.
@@ -423,6 +488,22 @@ COLLECTION_INDEXES: dict[str, list[tuple[dict[str, int], dict[str, Any]]]] = {
         (
             {"user_id": 1, "external_id": 1},
             {"name": "ix_transactions_user_external", "sparse": True},
+        ),
+        (
+            {"user_id": 1, "client_uuid": 1},
+            {
+                "name": "ux_transactions_user_client_uuid",
+                "unique": True,
+                # Partial (NOT sparse): a compound sparse index would still
+                # index every document (user_id is always present) with a
+                # null client_uuid and reject the second regular transaction.
+                # Only documents that actually carry a client_uuid are indexed.
+                "partialFilterExpression": {"client_uuid": {"$type": "string"}},
+            },
+        ),
+        (
+            {"user_id": 1, "updated_at": 1, "_id": 1},
+            {"name": "ix_transactions_user_updated"},
         ),
     ],
     "budgets": [
@@ -463,6 +544,23 @@ COLLECTION_INDEXES: dict[str, list[tuple[dict[str, int], dict[str, Any]]]] = {
     "assets": [
         ({"user_id": 1, "name": 1}, {"unique": True, "name": "ux_assets_user_name"}),
         ({"user_id": 1, "purchase_date": -1}, {"name": "ix_assets_user_purchase_date"}),
+    ],
+    "notifications": [
+        ({"user_id": 1, "created_at": -1, "_id": -1}, {"name": "ix_notifications_user_created"}),
+        (
+            {"user_id": 1, "dedupe_key": 1},
+            {"unique": True, "name": "ux_notifications_user_dedupe"},
+        ),
+    ],
+    "notification_settings": [
+        ({"user_id": 1}, {"unique": True, "name": "ux_notification_settings_user"}),
+    ],
+    "branches": [
+        (
+            {"provider": 1, "name": 1, "city": 1},
+            {"unique": True, "name": "ux_branches_provider_name_city"},
+        ),
+        ({"city": 1}, {"name": "ix_branches_city"}),
     ],
 }
 

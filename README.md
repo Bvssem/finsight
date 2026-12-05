@@ -76,7 +76,9 @@ mobile/
   src/api/        # centralized client with token refresh interceptor
   src/stores/     # zustand auth store (tokens in expo-secure-store)
   src/screens/    # French UI screens
+  src/offline/    # outbox queue (SQLite) + sync worker (Sprint 8)
   src/theme/      # light/dark palettes
+docs/             # ARCHITECTURE, API, THREAT_MODEL, SECURITY, TESTING, USER_MANUAL_FR, DEPLOYMENT
 .github/workflows/ci.yml
 docker-compose.yml
 ```
@@ -94,8 +96,18 @@ docker-compose.yml
 
 ## Test coverage
 
-- Backend: `pytest --cov=app --cov-fail-under=80` (currently 95% overall, services 90–100%).
-- Mobile: Jest + React Native Testing Library (screens, store, API client refresh flow).
+- Backend: `pytest --cov=app --cov-fail-under=80` — **453 tests, 96 % overall** (services 91–100 %, Sprint 8 modules 91–100 %).
+- Mobile: Jest + React Native Testing Library — **124 tests** (screens, store, API client refresh flow, offline outbox).
+
+## Sprint 8 — Intelligence, notifications, hors-ligne, administration
+
+- **ML (catégorisation)** : classifieur Naive Bayes par utilisateur sur les notes de transactions (sans dépendance, espace log, lissage de Laplace) — suggestions dans le formulaire mobile avec confiance en %.
+- **Notifications** : alertes de budget (seuil puis dépassement) dédupliquées par `(budget, mois, niveau)` ; centre de notifications, préférences par utilisateur.
+- **Agences & distributeurs** : localisateur du catalogue démo (banque sandbox) — distance haversine, filtre, ouverture dans Plans.
+- **Synchronisation hors ligne** : outbox SQLite mobile + API `sync/push` idempotente (`client_uuid` unique partiel) et `sync/pull` par curseur `updated_at`.
+- **Console d'administration** : statistiques plateforme, gestion des rôles/activation (garde vérifiée en base), journal d'audit paginé.
+- **Durcissement** : `Cache-Control: no-store` sur toutes les réponses `/api/` (succès + erreurs), garde `admin_required`, suite de tests de sécurité dédiée.
+- **Documentation complète** : `docs/ARCHITECTURE.md`, `docs/API.md`, `docs/THREAT_MODEL.md`, `docs/SECURITY.md`, `docs/TESTING.md`, `docs/USER_MANUAL_FR.md`, `docs/DEPLOYMENT.md`.
 
 ## Roadmap (8 sprints)
 
@@ -105,5 +117,5 @@ docker-compose.yml
 4. ✅ CSV/Excel import (history + rollback), bank provider interface + sandbox
 5. ✅ Receipt OCR (OpenCV + Tesseract), matching, expense reports — GridFS archive (Sprint 5), OCR + reports (Sprint 6)
 6. ✅ Accounting (double-entry, assets, balance sheet, income statement, VAT), Excel/PDF exports
-7. ⬜ ML (labeling, anomalies, recommendations, assistant), notifications, map, offline sync
-8. ⬜ Admin console, hardening review, full docs (ARCHITECTURE/API/THREAT_MODEL/SECURITY/TESTING, USER_MANUAL_FR)
+7. ✅ ML smart categorization (Naive Bayes per user), notifications (budget alerts), branch/ATM locator, offline sync (idempotent outbox), admin console, security hardening (no-store cache policy, DB-verified admin guard), full docs (`docs/`)
+8. ✅ Security review & finalization: 453 backend tests (96 %), 124 mobile tests, full documentation set

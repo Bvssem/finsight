@@ -104,6 +104,9 @@ class TransactionsRepository(BaseRepository):
     def count_for_account(self, user_id: ObjectId, account_id: ObjectId) -> int:
         return self._collection.count_documents({"user_id": user_id, "account_id": account_id})
 
+    def count_all(self) -> int:
+        return self._collection.count_documents({})
+
     # ------------------------------------------------- imports & bank (Sprint 5)
 
     def delete_by_import_for_user(self, user_id: ObjectId, import_id: ObjectId) -> int:
@@ -125,6 +128,66 @@ class TransactionsRepository(BaseRepository):
             {"external_id": 1},
         )
         return {document["external_id"] for document in cursor}
+
+    # ------------------------------------------- offline sync & ML (Sprint 8)
+
+    def find_client_ids_for_user(self, user_id: ObjectId, client_ids: list[str]) -> set[str]:
+        """Which offline-queued ``client_uuid`` values were already applied."""
+        if not client_ids:
+            return set()
+        cursor = self._collection.find(
+            {"user_id": user_id, "client_uuid": {"$in": client_ids}},
+            {"client_uuid": 1},
+        )
+        return {document["client_uuid"] for document in cursor}
+
+    def list_updated_since(
+        self,
+        user_id: ObjectId,
+        *,
+        since: datetime | None = None,
+        page: int = 1,
+        page_size: int = 100,
+    ) -> tuple[list[dict[str, Any]], int]:
+        """Transactions ordered by ``updated_at`` ASC for incremental pulls.
+
+        ``since`` excluded (strictly greater than) so a client replaying its
+        cursor never sees the boundary document twice. Omitting ``since``
+        returns the newest page (initial device sync).
+        """
+        query: dict[str, Any] = {"user_id": user_id}
+        if since is not None:
+            query["updated_at"] = {"$gt": since}
+        total = self._collection.count_documents(query)
+        documents = list(
+            self._collection.find(query)
+            .sort([("updated_at", 1), ("_id", 1)])
+            .skip((page - 1) * page_size)
+            .limit(page_size)
+        )
+        return documents, total
+
+    def training_samples(self, user_id: ObjectId, *, limit: int = 2000) -> list[dict[str, Any]]:
+        """Newest labelled transactions (note + category + type) for ML."""
+        return list(
+            self._collection.find(
+                {
+                    "user_id": user_id,
+                    "note": {"$nin": [None, ""]},
+                    "category_id": {"$ne": None},
+                },
+                {"note": 1, "category_id": 1, "type": 1, "_id": 0},
+            )
+            .sort("_id", -1)
+            .limit(limit)
+        )
+
+    def count_by_user(self) -> dict[str, int]:
+        """user_id -> transaction count (one aggregation, admin console)."""
+        rows = self._collection.aggregate(
+            [{"$group": {"_id": "$user_id", "count": {"$sum": 1}}}],
+        )
+        return {str(row["_id"]): int(row["count"]) for row in rows}
 
     # ----------------------------------------------------- receipt matching (Sprint 6)
 

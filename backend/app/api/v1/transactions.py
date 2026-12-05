@@ -1,17 +1,20 @@
 """Transaction endpoints (all mounted under /api/v1/transactions, JWT required).
 
 Amounts are TND with exactly 3 decimal places, exchanged as strings
-(e.g. ``"125.500"``) and stored as Decimal128.
+(e.g. ``"125.500"``) and stored as Decimal128. Successful mutations
+trigger a budget re-evaluation (notification center, Sprint 8); the
+transaction itself is already committed, so an evaluation hiccup is logged
+and never fails the request.
 """
 
 from __future__ import annotations
 
 from bson import ObjectId
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, current_app, jsonify, request
 from flask_jwt_extended import get_jwt_identity, jwt_required
 from pydantic import ValidationError
 
-from app.api.dependencies import get_transaction_service
+from app.api.dependencies import get_notifications_service, get_transaction_service
 from app.constants import ErrorCode
 from app.core.errors import ApiError
 from app.core.http import parse_json_body
@@ -25,6 +28,14 @@ def _object_id_or_422(raw_id: str) -> ObjectId:
     if not ObjectId.is_valid(raw_id):
         raise ApiError(422, ErrorCode.INVALID_ID, "The id is malformed.")
     return ObjectId(raw_id)
+
+
+def _reevaluate_budget_alerts(user_id: ObjectId) -> None:
+    """Re-check budget thresholds; absorb failures (the write succeeded)."""
+    try:
+        get_notifications_service().evaluate_budgets(user_id)
+    except Exception:
+        current_app.logger.warning("Budget alert evaluation failed for user %s", user_id)
 
 
 @bp.get("")
@@ -105,9 +116,9 @@ def create_transaction():
       401: {description: unauthorized}
     """
     body = parse_json_body(TransactionCreate)
-    result = get_transaction_service().create(
-        user_id=ObjectId(get_jwt_identity()), data=body, request=request
-    )
+    user_id = ObjectId(get_jwt_identity())
+    result = get_transaction_service().create(user_id=user_id, data=body, request=request)
+    _reevaluate_budget_alerts(user_id)
     return jsonify(result), 201
 
 
@@ -155,12 +166,14 @@ def update_transaction(transaction_id: str):
       401: {description: unauthorized}
     """
     body = parse_json_body(TransactionUpdate)
+    user_id = ObjectId(get_jwt_identity())
     result = get_transaction_service().update(
-        user_id=ObjectId(get_jwt_identity()),
+        user_id=user_id,
         transaction_id=_object_id_or_422(transaction_id),
         data=body,
         request=request,
     )
+    _reevaluate_budget_alerts(user_id)
     return jsonify(result), 200
 
 
@@ -176,9 +189,11 @@ def delete_transaction(transaction_id: str):
       404: {description: not_found}
       422: {description: invalid_id}
     """
+    user_id = ObjectId(get_jwt_identity())
     get_transaction_service().delete(
-        user_id=ObjectId(get_jwt_identity()),
+        user_id=user_id,
         transaction_id=_object_id_or_422(transaction_id),
         request=request,
     )
+    _reevaluate_budget_alerts(user_id)
     return "", 204

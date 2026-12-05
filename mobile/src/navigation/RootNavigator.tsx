@@ -3,7 +3,7 @@ import { DarkTheme, DefaultTheme, NavigationContainer } from "@react-navigation/
 import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { useEffect } from "react";
-import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, AppState, StyleSheet, Text, View } from "react-native";
 import { useTheme } from "../theme/ThemeProvider";
 import { useAuthStore } from "../stores/authStore";
 import { LoginScreen } from "../screens/auth/LoginScreen";
@@ -24,12 +24,14 @@ import { AccountingScreen } from "../screens/accounting/AccountingScreen";
 import { JournalScreen } from "../screens/journal/JournalScreen";
 import { AssetsScreen } from "../screens/assets/AssetsScreen";
 import { SettingsScreen } from "../screens/settings/SettingsScreen";
+import { NotificationsScreen } from "../screens/notifications/NotificationsScreen";
+import { BranchesScreen } from "../screens/branches/BranchesScreen";
+import { AdminScreen } from "../screens/admin/AdminScreen";
+import { getOutboxStorage } from "../offline/sqliteOutbox";
+import { Outbox } from "../offline/outbox";
+import { flushOutbox } from "../offline/syncWorker";
 import { t } from "../i18n/fr";
-import type {
-  AppStackParamList,
-  AuthStackParamList,
-  MainTabsParamList,
-} from "./types";
+import type { AppStackParamList, AuthStackParamList, MainTabsParamList } from "./types";
 
 const AuthStack = createNativeStackNavigator<AuthStackParamList>();
 const AppStack = createNativeStackNavigator<AppStackParamList>();
@@ -59,11 +61,7 @@ function TabsNavigator() {
 function AppNavigator() {
   return (
     <AppStack.Navigator>
-      <AppStack.Screen
-        name="MainTabs"
-        component={TabsNavigator}
-        options={{ headerShown: false }}
-      />
+      <AppStack.Screen name="MainTabs" component={TabsNavigator} options={{ headerShown: false }} />
       <AppStack.Screen
         name="TransactionForm"
         component={TransactionFormScreen}
@@ -98,11 +96,7 @@ function AppNavigator() {
         component={ImportsScreen}
         options={{ title: t("imports.title") }}
       />
-      <AppStack.Screen
-        name="Bank"
-        component={BankScreen}
-        options={{ title: t("bank.title") }}
-      />
+      <AppStack.Screen name="Bank" component={BankScreen} options={{ title: t("bank.title") }} />
       <AppStack.Screen
         name="Receipts"
         component={ReceiptsScreen}
@@ -128,6 +122,17 @@ function AppNavigator() {
         component={AssetsScreen}
         options={{ title: t("assets.title") }}
       />
+      <AppStack.Screen
+        name="Notifications"
+        component={NotificationsScreen}
+        options={{ title: t("notifications.title") }}
+      />
+      <AppStack.Screen
+        name="Branches"
+        component={BranchesScreen}
+        options={{ title: t("branches.title") }}
+      />
+      <AppStack.Screen name="Admin" component={AdminScreen} options={{ title: t("admin.title") }} />
     </AppStack.Navigator>
   );
 }
@@ -140,6 +145,19 @@ export function RootNavigator() {
   useEffect(() => {
     void bootstrap();
   }, [bootstrap]);
+
+  // Offline outbox: flush queued mutations whenever the app is opened or
+  // comes back to the foreground (Sprint 8).
+  useEffect(() => {
+    if (status !== "authenticated") return;
+    const outbox = new Outbox(getOutboxStorage());
+    const flush = () => void flushOutbox(outbox).catch(() => undefined);
+    flush();
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "active") flush();
+    });
+    return () => subscription.remove();
+  }, [status]);
 
   const navigationTheme =
     scheme === "dark"

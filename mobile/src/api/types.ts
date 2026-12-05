@@ -698,3 +698,144 @@ export interface Asset {
   createdAt: string;
   version: number;
 }
+
+// --- Sprint 8 ----------------------------------------------------------------
+
+/** One inbox notification (budget alerts for now). */
+export interface Notification {
+  id: string;
+  type: string;
+  title: string;
+  body: string;
+  data: Record<string, unknown>;
+  readAt: string | null;
+  createdAt: string;
+}
+
+export interface NotificationList {
+  items: Notification[];
+  unreadCount: number;
+}
+
+export interface NotificationSettings {
+  budgetAlerts: boolean;
+  weeklyReport: boolean;
+}
+
+/** One bank branch / ATM with its distance from the user (demo catalog). */
+export interface Branch {
+  id: string;
+  provider: string;
+  name: string;
+  type: "branch" | "atm";
+  city: string;
+  address: string;
+  lat: number;
+  lng: number;
+  distanceKm: number;
+}
+
+export interface BranchList {
+  origin: { lat: number; lng: number; radiusKm: number };
+  items: Branch[];
+  total: number;
+}
+
+/** One ML category suggestion for a note being typed. */
+export interface MlSuggestion {
+  categoryId: string;
+  name: string;
+  color: string;
+  kind: string;
+  confidence: number;
+}
+
+export interface MlSuggestResult {
+  trained: boolean;
+  samples: number;
+  items: MlSuggestion[];
+}
+
+export type SyncOp = "create" | "update" | "delete";
+
+/** One queued offline mutation (wire format). */
+export interface ApiSyncPushItemDto {
+  op: SyncOp;
+  client_id: string;
+  transaction_id?: string;
+  data?: Record<string, unknown>;
+}
+
+export interface ApiSyncPushResultDto {
+  client_id: string;
+  op: SyncOp;
+  status: "applied" | "duplicate" | "noop" | "error";
+  transaction?: unknown;
+  error?: { status: number; code: string; message: string };
+}
+
+export interface ApiSyncPushResponseDto {
+  applied: number;
+  duplicates: number;
+  noop: number;
+  failed: number;
+  results: ApiSyncPushResultDto[];
+}
+
+/** Client-side queue entry (persists across restarts). */
+export interface OutboxEntry {
+  clientId: string;
+  op: SyncOp;
+  transactionId: string | null;
+  data: Record<string, unknown> | null;
+  queuedAt: string;
+  /** Failed push attempts so far (dropped after MAX_ATTEMPTS). */
+  attempts?: number;
+}
+
+export interface SyncPullPage {
+  items: Record<string, unknown>[];
+  page: number;
+  pageSize: number;
+  total: number;
+  since: string | null;
+  serverTime: string;
+}
+
+/** Admin console: platform counters. */
+export interface AdminStats {
+  users: { total: number; active: number; admins: number; newLast30Days: number };
+  transactions: number;
+  budgets: number;
+  imports: number;
+  journalEntries: number;
+  assets: number;
+  auditEntries: number;
+}
+
+export interface AdminUser {
+  id: string;
+  email: string;
+  fullName: string;
+  role: "user" | "admin";
+  isActive: boolean;
+  createdAt: string;
+  version: number;
+  transactionCount: number;
+}
+
+export interface AdminUserPage {
+  items: AdminUser[];
+  page: number;
+  pageSize: number;
+  total: number;
+}
+
+export interface AdminAuditEntry {
+  id: string;
+  action: string;
+  userId: string | null;
+  ip: string | null;
+  ts: string;
+  details: Record<string, unknown>;
+}
