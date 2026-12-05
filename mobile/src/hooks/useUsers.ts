@@ -23,13 +23,11 @@ export function useChangePassword() {
     mutationFn: ({ current, next }: { current: string; next: string }) =>
       changePassword(current, next),
     onSuccess: (result: PasswordChangeResult) => {
-      void useAuthStore
-        .getState()
-        .setSession(result.user, {
-          accessToken: result.accessToken,
-          refreshToken: result.refreshToken,
-          expiresInSeconds: 900,
-        });
+      void useAuthStore.getState().setSession(result.user, {
+        accessToken: result.accessToken,
+        refreshToken: result.refreshToken,
+        expiresInSeconds: 900,
+      });
     },
   });
 }

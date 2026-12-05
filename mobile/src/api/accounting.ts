@@ -70,8 +70,8 @@ function toJournalEntry(dto: ApiJournalEntryDto): JournalEntry {
 
 /** The user's chart of accounts (seeded at registration), ordered by code. */
 export function fetchLedgerAccounts(): Promise<LedgerAccount[]> {
-  return apiGet<{ items: ApiLedgerAccountDto[] }>("/api/v1/accounting/accounts").then(
-    (dto) => dto.items.map((item) => ({ ...item })),
+  return apiGet<{ items: ApiLedgerAccountDto[] }>("/api/v1/accounting/accounts").then((dto) =>
+    dto.items.map((item) => ({ ...item })),
   );
 }
 
@@ -98,7 +98,10 @@ export function createJournalEntry(
 }
 
 /** List the user's journal entries, newest first. */
-export function fetchJournalEntries(page = 1, pageSize = 20): Promise<{
+export function fetchJournalEntries(
+  page = 1,
+  pageSize = 20,
+): Promise<{
   items: JournalEntry[];
   total: number;
   totalPages: number;
@@ -170,26 +173,26 @@ export function fetchBalanceSheet(month: string): Promise<BalanceSheet> {
 
 /** Income statement (compte de résultat) for one year. */
 export function fetchIncomeStatement(year: number): Promise<IncomeStatement> {
-  return apiGet<Record<string, unknown>>(
-    `/api/v1/accounting/income-statement?year=${year}`,
-  ).then((dto) => {
-    const raw = dto as {
-      year: number;
-      currency: string;
-      period: { date_from: string; date_to: string };
-      income: ApiStatementLineDto[];
-      expenses: ApiStatementLineDto[];
-      totals: { income: string; expenses: string; net: string };
-    };
-    return {
-      year: raw.year,
-      currency: raw.currency,
-      period: { dateFrom: raw.period.date_from, dateTo: raw.period.date_to },
-      income: toStatementLines(raw.income),
-      expenses: toStatementLines(raw.expenses),
-      totals: { ...raw.totals },
-    };
-  });
+  return apiGet<Record<string, unknown>>(`/api/v1/accounting/income-statement?year=${year}`).then(
+    (dto) => {
+      const raw = dto as {
+        year: number;
+        currency: string;
+        period: { date_from: string; date_to: string };
+        income: ApiStatementLineDto[];
+        expenses: ApiStatementLineDto[];
+        totals: { income: string; expenses: string; net: string };
+      };
+      return {
+        year: raw.year,
+        currency: raw.currency,
+        period: { dateFrom: raw.period.date_from, dateTo: raw.period.date_to },
+        income: toStatementLines(raw.income),
+        expenses: toStatementLines(raw.expenses),
+        totals: { ...raw.totals },
+      };
+    },
+  );
 }
 
 /** Annual VAT summary with the quarterly grid. */

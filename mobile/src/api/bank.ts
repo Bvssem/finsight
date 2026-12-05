@@ -34,9 +34,7 @@ interface ApiBankSyncResultDto {
 
 /** The available bank providers (Sprint 5: the deterministic sandbox). */
 export function fetchBankProviders(): Promise<BankProviderInfo[]> {
-  return apiGet<{ items: BankProviderInfo[] }>("/api/v1/bank/providers").then(
-    (dto) => dto.items,
-  );
+  return apiGet<{ items: BankProviderInfo[] }>("/api/v1/bank/providers").then((dto) => dto.items);
 }
 
 /** The user's bank connections with their embedded account. */
