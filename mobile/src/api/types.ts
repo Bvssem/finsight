@@ -443,6 +443,8 @@ export interface ImportCounts {
   rows: number;
   imported: number;
   skipped: number;
+  /** Rows detected as duplicates (Phase 1); 0 for bank sync records. */
+  duplicates: number;
 }
 
 export interface RowError {
@@ -470,7 +472,7 @@ export interface ApiImportDto {
   filename: string;
   account: { id: string; name: string; type: string; currency: string } | null;
   status: ImportStatus;
-  counts: { rows: number; imported: number; skipped: number };
+  counts: { rows: number; imported: number; skipped: number; duplicates: number };
   row_errors: { row: number; field: string | null; message: string }[];
   created_at: string;
   updated_at: string;
@@ -515,6 +517,58 @@ export function toImportList(dto: ApiImportListDto): ImportList {
     page: dto.page,
     pageSize: dto.page_size,
     total: dto.total,
+  };
+}
+
+// --- Import analysis (dry run) -------------------------------------------
+
+export type DuplicateReason = "in_file" | "existing";
+
+export interface DuplicateFinding {
+  row: number;
+  reason: DuplicateReason;
+  date: string;
+  type: string;
+  amount: string;
+  category: string;
+  note: string | null;
+}
+
+export interface ImportAnalysis {
+  rows: number;
+  valid: number;
+  invalid: RowError[];
+  duplicates: DuplicateFinding[];
+  fresh: number;
+}
+
+export interface ApiAnalyzeDto {
+  rows: number;
+  valid: number;
+  invalid: { row: number; field: string | null; message: string }[];
+  duplicates: {
+    row: number;
+    reason: DuplicateReason;
+    date: string;
+    type: string;
+    amount: string;
+    category: string;
+    note: string | null;
+  }[];
+  fresh: number;
+}
+
+export function toImportAnalysis(dto: ApiAnalyzeDto): ImportAnalysis {
+  return {
+    rows: dto.rows,
+    valid: dto.valid,
+    invalid: dto.invalid.map((error) => ({
+      row: error.row,
+      field: error.field,
+      message: error.message,
+    })),
+    duplicates: dto.duplicates.map((finding) => ({ ...finding })),
+    fresh: dto.fresh,
   };
 }
 

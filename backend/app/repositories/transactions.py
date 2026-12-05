@@ -9,7 +9,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from bson import ObjectId
+from bson import Decimal128, ObjectId
 from pymongo.results import DeleteResult
 
 from app.core.tokens import utcnow
@@ -128,6 +128,38 @@ class TransactionsRepository(BaseRepository):
             {"external_id": 1},
         )
         return {document["external_id"] for document in cursor}
+
+    def existing_duplicate_keys(
+        self,
+        user_id: ObjectId,
+        dates: list[datetime],
+    ) -> set[tuple[Any, ...]]:
+        """Duplicate-detection key tuples of this user's transactions on ``dates``.
+
+        A key is ``(account_id, date, type, amount, category_id)`` with the
+        amount as an exact ``Decimal`` (TND, 3 decimals). The query is scoped
+        by ``user_id`` (IDOR: another user's identical transaction is never a
+        duplicate) and uses the ``ix_transactions_user_date`` index prefix.
+        """
+        if not dates:
+            return set()
+        cursor = self._collection.find(
+            {"user_id": user_id, "date": {"$in": dates}},
+            {"account_id": 1, "date": 1, "type": 1, "amount": 1, "category_id": 1, "_id": 0},
+        )
+        keys: set[tuple[Any, ...]] = set()
+        for document in cursor:
+            amount = document["amount"]
+            keys.add(
+                (
+                    document.get("account_id"),
+                    document["date"],
+                    document["type"],
+                    amount.to_decimal() if isinstance(amount, Decimal128) else amount,
+                    document.get("category_id"),
+                )
+            )
+        return keys
 
     # ------------------------------------------- offline sync & ML (Sprint 8)
 

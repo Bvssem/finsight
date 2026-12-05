@@ -8,7 +8,7 @@ Amounts follow the TND rules of :mod:`app.core.money`.
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -36,6 +36,7 @@ class ImportCreateJson(BaseModel):
     filename: str = Field(min_length=1, max_length=120)
     content: str = Field(min_length=1, max_length=2_000_000)
     account_id: str | None = None
+    skip_duplicates: bool = True
 
     @field_validator("account_id")
     @classmethod
@@ -58,17 +59,44 @@ class RowErrorPublic(BaseModel):
     message: str
 
 
+class DuplicateFinding(BaseModel):
+    """One row of a dry-run analysis flagged as a duplicate (row numbers start at 2)."""
+
+    row: int
+    reason: Literal["in_file", "existing"]
+    date: datetime
+    type: str
+    amount: str
+    category: str
+    note: str | None = None
+
+
+class ImportAnalyzeResult(BaseModel):
+    """Dry-run analysis of a file: nothing is persisted, nothing is imported."""
+
+    rows: int
+    valid: int
+    invalid: list[RowErrorPublic] = []
+    duplicates: list[DuplicateFinding] = []
+    fresh: int
+
+
 class ImportCounts(BaseModel):
     """Row counters of an import.
 
     ``rows``: rows read from the file / fetched from the provider.
     ``imported``: transactions created.
-    ``skipped``: rows ignored on purpose (bank sync duplicates).
+    ``skipped``: rows ignored on purpose (bank sync external-id duplicates,
+    or file-import duplicates when ``skip_duplicates`` is on).
+    ``duplicates``: rows detected as duplicates of an earlier row in the same
+    file or of an existing transaction (0 for bank sync, which dedupes on
+    ``external_id`` and reports through ``skipped``).
     """
 
     rows: int
     imported: int
     skipped: int
+    duplicates: int = 0
 
 
 class AccountEmbedded(BaseModel):
@@ -117,6 +145,7 @@ def import_public(imported: dict[str, Any]) -> dict[str, Any]:
             rows=counts["rows"],
             imported=counts["imported"],
             skipped=counts["skipped"],
+            duplicates=counts.get("duplicates", 0),
         ),
         row_errors=[
             RowErrorPublic(

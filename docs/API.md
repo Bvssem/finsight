@@ -41,16 +41,26 @@ Swagger UI (développement uniquement) : `http://localhost:8000/apidocs`.
 | GET/PATCH/DELETE | `/budgets/<id>` | Plafond/seuil (catégorie et mois immuables). |
 | GET | `/stats/summary` · `/stats/dashboard` | Totaux, séries mensuelles, répartition. |
 
-## Imports & banque (Sprint 5)
+## Imports & banque (Sprint 5, Phase 1)
 
 | Méthode | Route | Description |
 | --- | --- | --- |
 | POST | `/imports/upload` · `/imports/json` | CSV/Excel, tout-ou-rien, erreurs par ligne. |
+| POST | `/imports/analyze` | Analyse à blanc (Phase 1) : valide les lignes et détecte les doublons sans rien importer. |
 | GET | `/imports` · `/imports/<id>` | Historique, détail. |
 | POST | `/imports/<id>/rollback` | Supprime les transactions de l'import. |
 | GET | `/bank/providers` | Catalogue fournisseurs (sandbox). |
 | GET/POST/DELETE | `/bank/links` · `/bank/links/<id>` | Liaisons de compte. |
 | POST | `/bank/links/<id>/sync` | Sync (dédupliquée par `external_id`). |
+
+**Détection de doublons (Phase 1).** Une ligne est un doublon si elle
+répète la clé (compte, date, type, montant TND exact, catégorie) d'une ligne
+antérieure du même fichier ou d'une transaction existante de l'utilisateur —
+la note ne fait pas partie de la clé. Par défaut
+`skip_duplicates=true` : les doublons sont ignorés et comptés dans
+`counts.duplicates` (et `counts.skipped`) ; avec `skip_duplicates=false`
+tout est importé, doublons compris. La synchronisation bancaire reste
+dédupliquée par `external_id`.
 
 ## Documents & reçus (Sprint 5–6)
 

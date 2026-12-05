@@ -47,6 +47,7 @@ class AuditAction(StrEnum):
     # Imports / bank sync / documents (Sprint 5)
     IMPORT_CREATE = "import.create"
     IMPORT_ROLLBACK = "import.rollback"
+    IMPORT_ANALYZE = "import.analyze"  # Phase 1: dry-run duplicate analysis
     BANK_LINK = "bank.link"
     BANK_UNLINK = "bank.unlink"
     BANK_SYNC = "bank.sync"

@@ -3,6 +3,13 @@
 POST accepts either a multipart file (``file`` field, .csv/.xlsx) or a JSON
 body with CSV text (mobile paste path). Every import is recorded; completed
 imports can be rolled back, which deletes the transactions they created.
+
+Phase 1 adds duplicate detection: a row duplicating (account, date, type,
+exact TND amount, category) an earlier row of the file or an existing
+transaction is reported in ``counts.duplicates`` and — unless
+``skip_duplicates=false`` — skipped. ``POST /imports/analyze`` runs the same
+pipeline as a dry run and reports invalid rows and duplicates without
+importing anything.
 """
 
 from __future__ import annotations
@@ -38,6 +45,27 @@ def _account_id_or_none() -> ObjectId | None:
     return ObjectId(raw)
 
 
+_TRUTHY = frozenset({"true", "1", "on"})
+_FALSY = frozenset({"false", "0", "off"})
+
+
+def _skip_duplicates_form_or_default() -> bool:
+    """Optional ``skip_duplicates`` multipart form field (default true)."""
+    raw = (request.form.get("skip_duplicates") or "").strip().lower()
+    if raw == "":
+        return True
+    if raw in _TRUTHY:
+        return True
+    if raw in _FALSY:
+        return False
+    raise ApiError(
+        422,
+        ErrorCode.VALIDATION_ERROR,
+        "skip_duplicates must be a boolean.",
+        [{"field": "skip_duplicates"}],
+    )
+
+
 @bp.post("")
 @jwt_required()
 def create_import():
@@ -51,11 +79,18 @@ def create_import():
          description: "CSV or .xlsx file. Columns: date, type, amount, category, note."}
       - {in: formData, name: account_id, type: string, required: false,
          description: "Attach the imported transactions to this account."}
+      - {in: formData, name: skip_duplicates, type: boolean, required: false,
+         description: "Skip rows duplicating an earlier row of the file or an
+                       existing transaction (same account, date, type, exact
+                       TND amount, category). Default true; duplicates are
+                       counted in `counts.duplicates` either way."}
     responses:
       201:
         description: >
           Import completed. All rows were valid and the transactions were
-          created; `counts` summarizes them. The import can be rolled back.
+          created; `counts` summarizes them (`duplicates` counts the rows
+          detected as duplicates and `skipped` those not imported because of
+          it). The import can be rolled back.
         schema: {$ref: '#/definitions/ImportPublic'}
       413: {description: import_file_too_large}
       415: {description: import_invalid_file (bad format / missing columns)}
@@ -74,6 +109,7 @@ def create_import():
             data=uploaded.read(),
             account_id=_account_id_or_none(),
             request=request,
+            skip_duplicates=_skip_duplicates_form_or_default(),
         )
         return jsonify(result), 201
 
@@ -84,8 +120,83 @@ def create_import():
         content=body.content,
         account_id=ObjectId(body.account_id) if body.account_id else None,
         request=request,
+        skip_duplicates=body.skip_duplicates,
     )
     return jsonify(result), 201
+
+
+@bp.post("/analyze")
+@jwt_required()
+def analyze_import():
+    """Dry-run an import: validate rows and detect duplicates, import nothing
+    ---
+    tags: [Imports]
+    security: [{bearerAuth: []}]
+    consumes: [multipart/form-data, application/json]
+    parameters:
+      - {in: formData, name: file, type: file, required: false,
+         description: "CSV or .xlsx file to analyze."}
+      - {in: formData, name: account_id, type: string, required: false,
+         description: "The account the import would target (validated)."}
+    responses:
+      200:
+        description: >
+          Analysis report: `rows`, `valid`, `invalid` (row errors),
+          `duplicates` (each with its `reason`: in_file / existing) and
+          `fresh` (rows that would be imported with skip_duplicates on).
+          Nothing is persisted and no transaction is created.
+        schema:
+          type: object
+          properties:
+            rows: {type: integer}
+            valid: {type: integer}
+            fresh: {type: integer}
+            invalid:
+              type: array
+              items: {$ref: '#/definitions/RowErrorPublic'}
+            duplicates:
+              type: array
+              items:
+                type: object
+                properties:
+                  row: {type: integer}
+                  reason: {type: string, enum: [in_file, existing]}
+                  date: {type: string}
+                  type: {type: string}
+                  amount: {type: string}
+                  category: {type: string}
+                  note: {type: string, nullable: true}
+      401: {description: unauthorized}
+      404: {description: account_not_found}
+      413: {description: import_file_too_large}
+      415: {description: import_invalid_file}
+      422: {description: import_empty / import_too_many_rows / validation}
+    """
+    if request.content_type and request.content_type.startswith("multipart/"):
+        uploaded = request.files.get("file")
+        if uploaded is None:
+            raise ApiError(400, ErrorCode.BAD_REQUEST, "A 'file' part is required.")
+        result = get_import_service().analyze(
+            user_id=ObjectId(get_jwt_identity()),
+            filename=uploaded.filename or "import.csv",
+            data=uploaded.read(),
+            account_id=_account_id_or_none(),
+            request=request,
+        )
+        return jsonify(result), 200
+
+    body = parse_json_body(ImportCreateJson)
+    filename = body.filename
+    if not filename.lower().endswith(".csv"):
+        filename = f"{filename}.csv"
+    result = get_import_service().analyze(
+        user_id=ObjectId(get_jwt_identity()),
+        filename=filename,
+        data=body.content.encode("utf-8"),
+        account_id=ObjectId(body.account_id) if body.account_id else None,
+        request=request,
+    )
+    return jsonify(result), 200
 
 
 @bp.get("")

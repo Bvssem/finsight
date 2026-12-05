@@ -1,6 +1,6 @@
-/** TanStack Query hooks for imports (history, CSV text import, rollback). */
+/** TanStack Query hooks for imports (history, import, rollback, analysis). */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { fetchImports, importCsvText, rollbackImport } from "../api/imports";
+import { analyzeCsvText, fetchImports, importCsvText, rollbackImport } from "../api/imports";
 
 export const IMPORT_KEYS = {
   all: ["imports"] as const,
@@ -22,16 +22,33 @@ export function useImportCsvText() {
       filename,
       content,
       accountId,
+      skipDuplicates,
     }: {
       filename: string;
       content: string;
       accountId?: string | null;
-    }) => importCsvText(filename, content, accountId ?? null),
+      skipDuplicates?: boolean;
+    }) => importCsvText(filename, content, accountId ?? null, skipDuplicates ?? true),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: IMPORT_KEYS.all });
       void queryClient.invalidateQueries({ queryKey: ["transactions"] });
       void queryClient.invalidateQueries({ queryKey: ["stats"] });
     },
+  });
+}
+
+/** Dry-run analysis of CSV text: reports invalid rows and duplicates. */
+export function useAnalyzeCsvText() {
+  return useMutation({
+    mutationFn: ({
+      filename,
+      content,
+      accountId,
+    }: {
+      filename: string;
+      content: string;
+      accountId?: string | null;
+    }) => analyzeCsvText(filename, content, accountId ?? null),
   });
 }
 

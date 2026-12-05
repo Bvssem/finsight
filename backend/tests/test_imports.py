@@ -1,8 +1,10 @@
-"""Imports API tests: CSV/Excel parsing, row validation, rollback, IDOR, audit."""
+"""Imports API tests: CSV/Excel parsing, row validation, rollback, IDOR, audit,
+duplicate detection and dry-run analysis (Phase 1)."""
 
 from __future__ import annotations
 
 import io
+from typing import ClassVar
 
 from flask.testing import FlaskClient
 from openpyxl import Workbook
@@ -22,12 +24,34 @@ def _post_csv(
     filename: str = "test.csv",
     account_id: str | None = None,
     header: str = CSV_HEADER,
+    skip_duplicates: bool | None = None,
 ):
     data = {"file": (io.BytesIO(_csv(rows, header)), filename)}
     if account_id:
         data["account_id"] = account_id
+    if skip_duplicates is not None:
+        data["skip_duplicates"] = "true" if skip_duplicates else "false"
     return client.post(
         "/api/v1/imports", data=data, headers=headers, content_type="multipart/form-data"
+    )
+
+
+def _analyze_csv(
+    client: FlaskClient,
+    headers: dict[str, str],
+    rows: list[str],
+    *,
+    account_id: str | None = None,
+    header: str = CSV_HEADER,
+):
+    data = {"file": (io.BytesIO(_csv(rows, header)), "analyze.csv")}
+    if account_id:
+        data["account_id"] = account_id
+    return client.post(
+        "/api/v1/imports/analyze",
+        data=data,
+        headers=headers,
+        content_type="multipart/form-data",
     )
 
 
@@ -62,7 +86,7 @@ class TestCsvImport:
         assert body["source"] == "csv"
         assert body["filename"] == "test.csv"
         assert body["status"] == "completed"
-        assert body["counts"] == {"rows": 2, "imported": 2, "skipped": 0}
+        assert body["counts"] == {"rows": 2, "imported": 2, "skipped": 0, "duplicates": 0}
         assert body["account"] is None
         assert body["version"] == 1
 
@@ -94,7 +118,7 @@ class TestCsvImport:
         )
         assert response.status_code == 201, response.get_json()
         body = response.get_json()
-        assert body["counts"] == {"rows": 1, "imported": 1, "skipped": 0}
+        assert body["counts"] == {"rows": 1, "imported": 1, "skipped": 0, "duplicates": 0}
         listing = client.get("/api/v1/transactions", headers=auth_headers).get_json()
         assert listing["items"][0]["amount"] == "12.250"
         assert listing["items"][0]["type"] == "expense"
@@ -156,7 +180,7 @@ class TestCsvImport:
         assert history["total"] == 1
         failed = history["items"][0]
         assert failed["status"] == "failed"
-        assert failed["counts"] == {"rows": 4, "imported": 0, "skipped": 0}
+        assert failed["counts"] == {"rows": 4, "imported": 0, "skipped": 0, "duplicates": 0}
         assert len(failed["row_errors"]) == 3
 
     def test_header_only_file_is_empty(self, client: FlaskClient, auth_headers: dict[str, str]):
@@ -200,7 +224,7 @@ class TestCsvImport:
         assert response.status_code == 201, response.get_json()
         body = response.get_json()
         assert body["filename"] == "export-banque.csv"  # .csv appended
-        assert body["counts"] == {"rows": 1, "imported": 1, "skipped": 0}
+        assert body["counts"] == {"rows": 1, "imported": 1, "skipped": 0, "duplicates": 0}
 
     def test_missing_file_part(self, client: FlaskClient, auth_headers: dict[str, str]):
         response = client.post(
@@ -229,7 +253,7 @@ class TestExcelImport:
         assert response.status_code == 201, response.get_json()
         body = response.get_json()
         assert body["source"] == "excel"
-        assert body["counts"] == {"rows": 2, "imported": 2, "skipped": 0}
+        assert body["counts"] == {"rows": 2, "imported": 2, "skipped": 0, "duplicates": 0}
 
     def test_xlsx_signature_mismatch(self, client: FlaskClient, auth_headers: dict[str, str]):
         response = client.post(
@@ -336,3 +360,244 @@ class TestHistoryAndIdor:
         db = MongoClient("mongodb://127.0.0.1:27017").finsight_test
         actions = [entry["action"] for entry in db.audit_logs.find()]
         assert "import.create" in actions
+
+
+class TestDuplicateDetection:
+    """Phase 1: duplicate key = (account, date, type, exact TND amount,
+    category); the note is not part of the key. Duplicates are skipped by
+    default (skip_duplicates=true) and counted either way."""
+
+    ROWS: ClassVar[list[str]] = [
+        "2026-11-03,expense,45.500,Alimentation,Course du mardi",
+        "2026-11-05,income,2000.000,Salaire,Salaire novembre",
+    ]
+
+    def test_reimport_skips_duplicates_by_default(
+        self, client: FlaskClient, auth_headers: dict[str, str]
+    ):
+        first = _post_csv(client, auth_headers, self.ROWS)
+        assert first.status_code == 201
+        assert _count_transactions(client, auth_headers) == 2
+
+        second = _post_csv(client, auth_headers, self.ROWS)
+        assert second.status_code == 201, second.get_json()
+        body = second.get_json()
+        assert body["counts"] == {"rows": 2, "imported": 0, "skipped": 2, "duplicates": 2}
+        assert _count_transactions(client, auth_headers) == 2  # nothing double-counted
+
+    def test_skip_duplicates_false_imports_everything(
+        self, client: FlaskClient, auth_headers: dict[str, str]
+    ):
+        _post_csv(client, auth_headers, self.ROWS)
+
+        second = _post_csv(client, auth_headers, self.ROWS, skip_duplicates=False)
+        assert second.status_code == 201, second.get_json()
+        body = second.get_json()
+        assert body["counts"] == {"rows": 2, "imported": 2, "skipped": 0, "duplicates": 2}
+        assert _count_transactions(client, auth_headers) == 4
+
+    def test_skip_duplicates_false_json_variant(
+        self, client: FlaskClient, auth_headers: dict[str, str]
+    ):
+        _post_csv(client, auth_headers, self.ROWS)
+        response = client.post(
+            "/api/v1/imports",
+            json={
+                "filename": "again.csv",
+                "content": "date,type,amount,category,note\n" + "\n".join(self.ROWS) + "\n",
+                "account_id": None,
+                "skip_duplicates": False,
+            },
+            headers=auth_headers,
+        )
+        assert response.status_code == 201, response.get_json()
+        assert response.get_json()["counts"]["imported"] == 2
+        assert response.get_json()["counts"]["duplicates"] == 2
+
+    def test_in_file_duplicates(self, client: FlaskClient, auth_headers: dict[str, str]):
+        response = _post_csv(
+            client,
+            auth_headers,
+            [
+                "2026-11-03,expense,45.500,Alimentation,Premiere",
+                "2026-11-04,expense,12.000,Transport,Metro",
+                "2026-11-03,expense,45.500,Alimentation,Repetee",  # in-file duplicate
+            ],
+        )
+        assert response.status_code == 201, response.get_json()
+        body = response.get_json()
+        assert body["counts"] == {"rows": 3, "imported": 2, "skipped": 1, "duplicates": 1}
+        # The FIRST occurrence is kept, the later one skipped.
+        listing = client.get("/api/v1/transactions", headers=auth_headers).get_json()
+        notes = {item["note"] for item in listing["items"]}
+        assert notes == {"Premiere", "Metro"}
+
+    def test_note_is_not_part_of_the_key(self, client: FlaskClient, auth_headers: dict[str, str]):
+        _post_csv(client, auth_headers, ["2026-11-03,expense,45.500,Alimentation,Note A"])
+        second = _post_csv(client, auth_headers, ["2026-11-03,expense,45.500,Alimentation,Note B"])
+        assert second.get_json()["counts"]["duplicates"] == 1
+
+    def test_amount_must_match_exactly(self, client: FlaskClient, auth_headers: dict[str, str]):
+        _post_csv(client, auth_headers, ["2026-11-03,expense,45.500,Alimentation,Original"])
+        second = _post_csv(
+            client, auth_headers, ["2026-11-03,expense,45.501,Alimentation,Un millieme"]
+        )
+        counts = second.get_json()["counts"]
+        assert counts == {"rows": 1, "imported": 1, "skipped": 0, "duplicates": 0}
+
+    def test_other_users_transaction_is_not_a_duplicate(
+        self,
+        client: FlaskClient,
+        auth_headers: dict[str, str],
+        second_user_headers: dict[str, str],
+    ):
+        _post_csv(client, auth_headers, self.ROWS)
+
+        # The very same file for another user: no duplicates for her.
+        response = _post_csv(client, second_user_headers, self.ROWS)
+        assert response.status_code == 201, response.get_json()
+        assert response.get_json()["counts"]["duplicates"] == 0
+        assert response.get_json()["counts"]["imported"] == 2
+
+    def test_different_account_is_not_a_duplicate(
+        self, client: FlaskClient, auth_headers: dict[str, str]
+    ):
+        account_id = _create_account(client, auth_headers)
+        _post_csv(client, auth_headers, ["2026-11-03,expense,45.500,Alimentation,Sans compte"])
+
+        # Same key but targeting the account: the account is part of the key.
+        response = _post_csv(
+            client,
+            auth_headers,
+            ["2026-11-03,expense,45.500,Alimentation,Avec compte"],
+            account_id=account_id,
+        )
+        assert response.status_code == 201, response.get_json()
+        assert response.get_json()["counts"]["duplicates"] == 0
+
+    def test_all_duplicates_import_recorded_with_zero(
+        self, client: FlaskClient, auth_headers: dict[str, str]
+    ):
+        _post_csv(client, auth_headers, self.ROWS)
+        second = _post_csv(client, auth_headers, self.ROWS)
+        import_id = second.get_json()["id"]
+
+        # The empty import is in history and rollable (deletes nothing).
+        rollback = client.post(f"/api/v1/imports/{import_id}/rollback", headers=auth_headers)
+        assert rollback.status_code == 200
+        assert _count_transactions(client, auth_headers) == 2
+
+    def test_audit_trail_counts_duplicates(
+        self, client: FlaskClient, auth_headers: dict[str, str], registered: dict[str, object]
+    ):
+        from pymongo import MongoClient
+
+        _post_csv(client, auth_headers, self.ROWS)
+        _post_csv(client, auth_headers, self.ROWS)
+
+        db = MongoClient("mongodb://127.0.0.1:27017").finsight_test
+        entries = [e for e in db.audit_logs.find() if e["action"] == "import.create"]
+        assert len(entries) == 2
+        latest = entries[-1]
+        assert latest["details"]["duplicates"] == 2
+        assert latest["details"]["skip_duplicates"] is True
+
+    def test_skip_duplicates_bad_value_422(self, client: FlaskClient, auth_headers: dict[str, str]):
+        response = _post_csv(client, auth_headers, self.ROWS, skip_duplicates=None)
+        assert response.status_code == 201  # omitted -> default true
+        data = {"file": (io.BytesIO(_csv(self.ROWS)), "bad.csv"), "skip_duplicates": "maybe"}
+        response = client.post(
+            "/api/v1/imports", data=data, headers=auth_headers, content_type="multipart/form-data"
+        )
+        assert response.status_code == 422
+        assert response.get_json()["error"]["code"] == "validation_error"
+
+
+class TestAnalyzeDryRun:
+    """POST /imports/analyze: same pipeline, nothing persisted."""
+
+    def test_analyze_reports_duplicates_without_importing(
+        self, client: FlaskClient, auth_headers: dict[str, str]
+    ):
+        _post_csv(
+            client,
+            auth_headers,
+            [
+                "2026-11-03,expense,45.500,Alimentation,Deja la",
+                "2026-11-05,income,2000.000,Salaire,Novembre",
+            ],
+        )
+        analysis = _analyze_csv(
+            client,
+            auth_headers,
+            [
+                "2026-11-03,expense,45.500,Alimentation,Deja la",  # existing
+                "2026-11-03,expense,45.500,Alimentation,Deja la",  # in_file too
+                "2026-11-06,expense,10.000,Transport,Nouveau",
+                "2026-13-99,expense,5.000,Transport,date invalide",  # invalid
+            ],
+        )
+        assert analysis.status_code == 200, analysis.get_json()
+        body = analysis.get_json()
+        assert body["rows"] == 4
+        assert body["valid"] == 3
+        assert body["fresh"] == 1
+        assert len(body["invalid"]) == 1
+        assert body["invalid"][0]["row"] == 5
+        assert body["invalid"][0]["field"] == "date"
+        reasons = {(d["row"], d["reason"]) for d in body["duplicates"]}
+        assert reasons == {(3, "in_file"), (2, "existing")}
+        duplicate = next(d for d in body["duplicates"] if d["row"] == 2)
+        assert duplicate["amount"] == "45.500"
+        assert duplicate["category"] == "alimentation"
+        assert duplicate["type"] == "expense"
+
+        # Dry run: nothing was created.
+        assert _count_transactions(client, auth_headers) == 2
+        history = client.get("/api/v1/imports", headers=auth_headers).get_json()
+        assert history["total"] == 1  # only the real import above
+
+    def test_analyze_json_variant(self, client: FlaskClient, auth_headers: dict[str, str]):
+        response = client.post(
+            "/api/v1/imports/analyze",
+            json={
+                "filename": "check.csv",
+                "content": "date,type,amount,category,note\n"
+                "2026-11-03,expense,9.500,Transport,Bus\n",
+                "account_id": None,
+            },
+            headers=auth_headers,
+        )
+        assert response.status_code == 200, response.get_json()
+        body = response.get_json()
+        assert body["rows"] == 1
+        assert body["valid"] == 1
+        assert body["fresh"] == 1
+        assert body["duplicates"] == []
+        assert _count_transactions(client, auth_headers) == 0
+
+    def test_analyze_requires_auth(self, client: FlaskClient):
+        response = client.post(
+            "/api/v1/imports/analyze",
+            json={"filename": "x.csv", "content": "date,type,amount,category\n"},
+        )
+        assert response.status_code == 401
+
+    def test_analyze_bad_account_404(self, client: FlaskClient, auth_headers: dict[str, str]):
+        response = _analyze_csv(
+            client,
+            auth_headers,
+            ["2026-11-03,expense,10.000,Transport,Taxi"],
+            account_id="64b64f2f9e3f1a2b3c4d5e6f",
+        )
+        assert response.status_code == 404
+
+    def test_analyze_audit_trail(
+        self, client: FlaskClient, auth_headers: dict[str, str], registered: dict[str, object]
+    ):
+        from pymongo import MongoClient
+
+        _analyze_csv(client, auth_headers, ["2026-11-03,expense,10.000,Transport,Bus"])
+        db = MongoClient("mongodb://127.0.0.1:27017").finsight_test
+        actions = [entry["action"] for entry in db.audit_logs.find()]
+        assert "import.analyze" in actions
