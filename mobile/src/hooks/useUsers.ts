@@ -31,7 +31,8 @@ export function useChangePassword() {
     onSuccess: (result: PasswordChangeResult) => {
       void useAuthStore.getState().setSession(result.user, {
         accessToken: result.accessToken,
-        refreshToken: result.refreshToken,\n        expiresInSeconds: 900,
+        refreshToken: result.refreshToken,
+        expiresInSeconds: 900,
       });
     },
   });

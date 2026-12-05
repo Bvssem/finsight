@@ -144,7 +144,7 @@ describe("SettingsScreen", () => {
     expect(mockedDelete).not.toHaveBeenCalled();
 
     // Cancelling disarms the confirmation.
-    await user.press(getByRole("button", { name: "Annuler"));
+    await user.press(getByRole("button", { name: "Annuler" }));
     expect(queryByRole("button", { name: "Oui, supprimer définitivement" })).toBeNull();
 
     // Re-arm and confirm for real.
