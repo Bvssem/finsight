@@ -12,6 +12,7 @@ import {
   useAdminAudit,
   useAdminStats,
   useAdminUsers,
+  useDeleteAdminUser,
   useSetAdminUserActive,
   useSetAdminUserRole,
 } from "../../hooks/useAdmin";
@@ -86,50 +87,99 @@ function UsersPanel({ currentUserId }: { currentUserId: string }) {
   const usersQuery = useAdminUsers("", true);
   const setRole = useSetAdminUserRole();
   const setActive = useSetAdminUserActive();
+  const deleteUser = useDeleteAdminUser();
+  const [confirmingId, setConfirmingId] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+
+  const confirmDelete = async (userId: string) => {
+    setDeleteError(null);
+    try {
+      await deleteUser.mutateAsync(userId);
+      setConfirmingId(null);
+    } catch {
+      setDeleteError(t("admin.loadError"));
+    }
+  };
 
   if (usersQuery.isPending) return <ActivityIndicator color={colors.primary} />;
   if (usersQuery.isError) return <ErrorBanner message={t("admin.loadError")} />;
 
   return (
-    <FlatList
-      data={usersQuery.data.items}
-      keyExtractor={(item) => item.id}
-      renderItem={({ item }) => (
-        <View style={[styles.card, { backgroundColor: colors.surface }]}>
-          <View style={styles.row}>
-            <Text style={[styles.cardTitle, { color: colors.text, flex: 1 }]}>{item.fullName}</Text>
-            <Text style={{ color: item.isActive ? colors.success : colors.danger, fontSize: 12 }}>
-              {item.isActive ? t("admin.active") : t("admin.disabled")}
-            </Text>
-          </View>
-          <Text style={{ color: colors.textMuted, fontSize: 13 }}>{item.email}</Text>
-          <Text style={{ color: colors.textMuted, fontSize: 13 }}>
-            {`${t("admin.role")}: ${item.role} · ${item.transactionCount} ${t("admin.transactions")}`}
-          </Text>
-          {item.id !== currentUserId ? (
+    <View>
+      <FlatList
+        data={usersQuery.data.items}
+        keyExtractor={(item) => item.id}
+        renderItem={({ item }) => (
+          <View style={[styles.card, { backgroundColor: colors.surface }]}>
             <View style={styles.row}>
-              <Button
-                title={item.role === "admin" ? t("admin.demote") : t("admin.promote")}
-                onPress={() =>
-                  setRole.mutate({
-                    userId: item.id,
-                    role: item.role === "admin" ? "user" : "admin",
-                  })
-                }
-                variant="secondary"
-              />
-              <Button
-                title={item.isActive ? t("admin.disable") : t("admin.enable")}
-                onPress={() => setActive.mutate({ userId: item.id, isActive: !item.isActive })}
-                variant="secondary"
-              />
+              <Text style={[styles.cardTitle, { color: colors.text, flex: 1 }]}>
+                {item.fullName}
+              </Text>
+              <Text style={{ color: item.isActive ? colors.success : colors.danger, fontSize: 12 }}>
+                {item.isActive ? t("admin.active") : t("admin.disabled")}
+              </Text>
             </View>
-          ) : (
-            <Text style={{ color: colors.textMuted, fontSize: 12 }}>{t("admin.selfNote")}</Text>
-          )}
-        </View>
-      )}
-    />
+            <Text style={{ color: colors.textMuted, fontSize: 13 }}>{item.email}</Text>
+            <Text style={{ color: colors.textMuted, fontSize: 13 }}>
+              {`${t("admin.role")}: ${item.role} · ${item.transactionCount} ${t("admin.transactions")}`}
+            </Text>
+            {item.id !== currentUserId ? (
+              <>
+                <View style={styles.row}>
+                  <Button
+                    title={item.role === "admin" ? t("admin.demote") : t("admin.promote")}
+                    onPress={() =>
+                      setRole.mutate({
+                        userId: item.id,
+                        role: item.role === "admin" ? "user" : "admin",
+                      })
+                    }
+                    variant="secondary"
+                  />
+                  <Button
+                    title={item.isActive ? t("admin.disable") : t("admin.enable")}
+                    onPress={() => setActive.mutate({ userId: item.id, isActive: !item.isActive })}
+                    variant="secondary"
+                  />
+                </View>
+                {confirmingId === item.id ? (
+                  <View style={[styles.card, { backgroundColor: colors.surface }]}>
+                    <Text style={[styles.cardTitle, { color: colors.text }]}>
+                      {t("admin.deleteConfirmTitle")}
+                    </Text>
+                    <Text style={{ color: colors.textMuted, fontSize: 13 }}>
+                      {t("admin.deleteConfirmWarning")}
+                    </Text>
+                    <View style={styles.row}>
+                      <Button
+                        title={t("admin.deleteConfirmYes")}
+                        onPress={() => void confirmDelete(item.id)}
+                        loading={deleteUser.isPending}
+                        variant="danger"
+                      />
+                      <Button
+                        title={t("admin.deleteConfirmNo")}
+                        onPress={() => setConfirmingId(null)}
+                        variant="secondary"
+                      />
+                    </View>
+                  </View>
+                ) : (
+                  <Button
+                    title={t("admin.delete")}
+                    onPress={() => setConfirmingId(item.id)}
+                    variant="danger"
+                  />
+                )}
+              </>
+            ) : (
+              <Text style={{ color: colors.textMuted, fontSize: 12 }}>{t("admin.selfNote")}</Text>
+            )}
+          </View>
+        )}
+      />
+      <ErrorBanner message={deleteError} />
+    </View>
   );
 }
 
