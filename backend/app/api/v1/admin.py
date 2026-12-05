@@ -225,6 +225,41 @@ def enable_user(user_id: str):
     return jsonify(result), 200
 
 
+@bp.delete("/users/<user_id>")
+@admin_required
+def delete_user(user_id: str):
+    """Permanently delete a user and all their data (never yourself)
+    ---
+    tags: [Admin]
+    security: [{bearerAuth: []}]
+    responses:
+      200:
+        description: >
+          The user and every owned document were deleted; `counts` lists the
+          per-collection removals (sessions = refresh tokens). The audit
+          trail keeps an `admin.user_deleted` entry.
+        schema:
+          type: object
+          properties:
+            deleted: {type: boolean, example: true}
+            user_id: {type: string}
+            counts:
+              type: object
+              additionalProperties: {type: integer}
+      401: {description: unauthorized}
+      403: {description: forbidden}
+      404: {description: not_found}
+      409: {description: self_modification_forbidden}
+      422: {description: invalid_id}
+    """
+    result = get_admin_service().delete_user(
+        admin_id=ObjectId(get_jwt_identity()),
+        target_user_id=_object_id_or_422(user_id),
+        request=request,
+    )
+    return jsonify(result), 200
+
+
 @bp.get("/audit")
 @admin_required
 def audit_logs():
