@@ -1,11 +1,7 @@
 /** JournalScreen tests: chart chips, guided entry (with/without VAT), list. */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, userEvent, waitFor } from "@testing-library/react-native";
-import {
-  createJournalEntry,
-  fetchJournalEntries,
-  fetchLedgerAccounts,
-} from "../api/accounting";
+import { createJournalEntry, fetchJournalEntries, fetchLedgerAccounts } from "../api/accounting";
 import type { JournalEntry, LedgerAccount } from "../api/types";
 import { JournalScreen } from "../screens/journal/JournalScreen";
 import { ThemeProvider } from "../theme/ThemeProvider";
@@ -52,9 +48,36 @@ function entry(): JournalEntry {
     reference: "OUV-1",
     note: null,
     lines: [
-      { accountId: "acc-532", code: "532", name: "Banques", label: null, debit: "119.000", credit: "0.000", vatRate: null, vatAmount: null },
-      { accountId: "acc-706", code: "706", name: "Ventes et prestations", label: null, debit: "0.000", credit: "100.000", vatRate: 19, vatAmount: "19.000" },
-      { accountId: "acc-436", code: "436", name: "État — TVA", label: null, debit: "0.000", credit: "19.000", vatRate: null, vatAmount: null },
+      {
+        accountId: "acc-532",
+        code: "532",
+        name: "Banques",
+        label: null,
+        debit: "119.000",
+        credit: "0.000",
+        vatRate: null,
+        vatAmount: null,
+      },
+      {
+        accountId: "acc-706",
+        code: "706",
+        name: "Ventes et prestations",
+        label: null,
+        debit: "0.000",
+        credit: "100.000",
+        vatRate: 19,
+        vatAmount: "19.000",
+      },
+      {
+        accountId: "acc-436",
+        code: "436",
+        name: "État — TVA",
+        label: null,
+        debit: "0.000",
+        credit: "19.000",
+        vatRate: null,
+        vatAmount: null,
+      },
     ],
     total: "119.000",
     createdAt: "2026-12-01T09:00:00Z",
@@ -107,10 +130,7 @@ describe("JournalScreen", () => {
     await user.press(debitChips[0]);
     const creditChips = await screen.findAllByLabelText("101 Capital");
     await user.press(creditChips[1]);
-    await user.type(
-      screen.getByLabelText("Montant hors taxes (TND)"),
-      "150,5",
-    );
+    await user.type(screen.getByLabelText("Montant hors taxes (TND)"), "150,5");
 
     await user.press(screen.getByRole("button", { name: "Enregistrer l'écriture" }));
 
@@ -140,10 +160,7 @@ describe("JournalScreen", () => {
     });
     await user.press((await screen.findAllByLabelText("601 Achats"))[0]);
     await user.press((await screen.findAllByLabelText("401 Fournisseurs"))[1]);
-    await user.type(
-      screen.getByLabelText("Montant hors taxes (TND)"),
-      "200",
-    );
+    await user.type(screen.getByLabelText("Montant hors taxes (TND)"), "200");
     await user.press(screen.getByRole("button", { name: "13 %" }));
     await user.type(screen.getByLabelText("Montant TVA (TND)"), "26");
     await user.press(screen.getByRole("button", { name: "Enregistrer l'écriture" }));
@@ -169,10 +186,7 @@ describe("JournalScreen", () => {
     await waitFor(() => {
       expect(screen.getByRole("button", { name: "Enregistrer l'écriture" })).toBeOnTheScreen();
     });
-    await user.type(
-      screen.getByLabelText("Montant hors taxes (TND)"),
-      "100",
-    );
+    await user.type(screen.getByLabelText("Montant hors taxes (TND)"), "100");
     await user.press(screen.getByRole("button", { name: "Enregistrer l'écriture" }));
 
     await waitFor(() => {

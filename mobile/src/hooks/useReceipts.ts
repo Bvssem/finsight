@@ -10,13 +10,8 @@ export function useScanReceipt() {
 export function useAttachReceipt() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({
-      documentId,
-      transactionId,
-    }: {
-      documentId: string;
-      transactionId: string;
-    }) => attachReceipt(documentId, transactionId),
+    mutationFn: ({ documentId, transactionId }: { documentId: string; transactionId: string }) =>
+      attachReceipt(documentId, transactionId),
     onSuccess: () => {
       // The document row now shows its linked transaction.
       void queryClient.invalidateQueries({ queryKey: DOCUMENT_KEYS.all });

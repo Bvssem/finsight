@@ -72,10 +72,7 @@ export function AccountsScreen({ navigation }: { navigation: AccountsNavigationP
       </View>
 
       <View style={styles.actions}>
-        <Button
-          title={t("accounts.add")}
-          onPress={() => navigation.navigate("AccountForm")}
-        />
+        <Button title={t("accounts.add")} onPress={() => navigation.navigate("AccountForm")} />
         <Button
           title={t("accounts.manageEntities")}
           onPress={() => navigation.navigate("Entities")}

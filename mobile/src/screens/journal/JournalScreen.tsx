@@ -215,8 +215,7 @@ export function JournalScreen() {
       <View style={styles.chipRow}>
         {VAT_OPTIONS.map((option) => {
           const active = vatRate === option.rate;
-          const label =
-            option.rate === null ? t("journal.vatNone") : `${option.rate} %`;
+          const label = option.rate === null ? t("journal.vatNone") : `${option.rate} %`;
           return (
             <Pressable
               key={option.key}
@@ -286,7 +285,11 @@ export function JournalScreen() {
         </>
       ) : null}
       <TextField label={t("journal.noteLabel")} value={note} onChangeText={setNote} multiline />
-      <Button title={t("journal.submit")} onPress={() => void submit()} loading={createMutation.isPending} />
+      <Button
+        title={t("journal.submit")}
+        onPress={() => void submit()}
+        loading={createMutation.isPending}
+      />
       <ErrorBanner message={formError} />
       {formDone !== null ? (
         <Text style={[styles.success, { color: colors.success }]}>{formDone}</Text>
@@ -333,7 +336,10 @@ export function JournalScreen() {
                 <Text style={[styles.cardMeta, { color: colors.textMuted }]}>{item.note}</Text>
               ) : null}
               {item.lines.map((line) => (
-                <Text key={`${item.id}-${line.accountId}-${line.debit}-${line.credit}`} style={[styles.cardMeta, { color: colors.text }]}>
+                <Text
+                  key={`${item.id}-${line.accountId}-${line.debit}-${line.credit}`}
+                  style={[styles.cardMeta, { color: colors.text }]}
+                >
                   {line.code} — {line.name} ·{" "}
                   {Number(line.debit) > 0
                     ? `${t("journal.debitShort")} ${formatTnd(line.debit)}`

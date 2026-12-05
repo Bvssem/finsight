@@ -3,14 +3,7 @@
  * suggested transaction matches with one-tap linking.
  */
 import { useState } from "react";
-import {
-  ActivityIndicator,
-  FlatList,
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from "react-native";
 import * as ImagePicker from "expo-image-picker";
 import { Button } from "../../components/ui/Button";
 import { ErrorBanner } from "../../components/ui/ErrorBanner";
@@ -59,7 +52,7 @@ export function ReceiptsScreen() {
     const asset = result.assets[0];
     const base64 = asset.base64;
     if (base64 === null || base64 === undefined || base64 === "") return;
-    const filename = asset.fileName ?? (asset.uri.split("/").pop() ?? "recu.jpg");
+    const filename = asset.fileName ?? asset.uri.split("/").pop() ?? "recu.jpg";
 
     try {
       const document = await uploadMutation.mutateAsync({
@@ -193,7 +186,9 @@ export function ReceiptsScreen() {
         </View>
       ) : documents.length === 0 ? (
         <View style={styles.center}>
-          <Text style={[styles.emptyTitle, { color: colors.text }]}>{t("receipts.emptyTitle")}</Text>
+          <Text style={[styles.emptyTitle, { color: colors.text }]}>
+            {t("receipts.emptyTitle")}
+          </Text>
           <Text style={[styles.emptyHint, { color: colors.textMuted }]}>
             {t("receipts.emptyHint")}
           </Text>

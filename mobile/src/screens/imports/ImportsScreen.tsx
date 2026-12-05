@@ -58,9 +58,7 @@ export function ImportsScreen() {
         filename: filename.trim(),
         content,
       });
-      setImportDone(
-        t("imports.imported").replace("{imported}", String(result.counts.imported)),
-      );
+      setImportDone(t("imports.imported").replace("{imported}", String(result.counts.imported)));
       setContent("");
     } catch {
       setImportError(mapApiErrorToFrench(importMutation.error));

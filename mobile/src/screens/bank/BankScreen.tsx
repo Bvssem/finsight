@@ -81,9 +81,7 @@ export function BankScreen() {
       <Text style={[styles.title, { color: colors.text }]}>{t("bank.title")}</Text>
       <Text style={[styles.subtitle, { color: colors.textMuted }]}>{t("bank.subtitle")}</Text>
 
-      <Text style={[styles.section, { color: colors.primary }]}>
-        {t("bank.providersSection")}
-      </Text>
+      <Text style={[styles.section, { color: colors.primary }]}>{t("bank.providersSection")}</Text>
       {providersQuery.isPending ? (
         <ActivityIndicator color={colors.primary} />
       ) : (
@@ -96,9 +94,7 @@ export function BankScreen() {
               ) : null}
             </View>
             {linkableAccounts.length === 0 ? (
-              <Text style={[styles.hint, { color: colors.textMuted }]}>
-                {t("bank.noLinks")}
-              </Text>
+              <Text style={[styles.hint, { color: colors.textMuted }]}>{t("bank.noLinks")}</Text>
             ) : (
               linkableAccounts.map((account) => {
                 const alreadyLinked = links.some(
@@ -111,8 +107,7 @@ export function BankScreen() {
                     title={`${t("bank.linkAction")} · ${account.name}`}
                     onPress={() => void link(provider.id, account.id)}
                     loading={
-                      linkMutation.isPending &&
-                      linkMutation.variables?.accountId === account.id
+                      linkMutation.isPending && linkMutation.variables?.accountId === account.id
                     }
                     disabled={alreadyLinked}
                     variant="secondary"

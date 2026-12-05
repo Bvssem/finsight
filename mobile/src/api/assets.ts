@@ -57,9 +57,7 @@ export function createAsset(input: AssetInput): Promise<Asset> {
 
 /** List the user's assets with the current depreciation summary. */
 export function fetchAssets(): Promise<Asset[]> {
-  return apiGet<{ items: ApiAssetDto[] }>("/api/v1/assets").then((dto) =>
-    dto.items.map(toAsset),
-  );
+  return apiGet<{ items: ApiAssetDto[] }>("/api/v1/assets").then((dto) => dto.items.map(toAsset));
 }
 
 /** Delete an asset. */

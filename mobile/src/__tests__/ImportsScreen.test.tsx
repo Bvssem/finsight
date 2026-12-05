@@ -107,9 +107,7 @@ describe("ImportsScreen", () => {
 
   it("imports pasted CSV text and shows the created count", async () => {
     mockedFetch.mockResolvedValue(listing([]));
-    mockedImport.mockResolvedValue(
-      importItem({ counts: { rows: 2, imported: 2, skipped: 0 } }),
-    );
+    mockedImport.mockResolvedValue(importItem({ counts: { rows: 2, imported: 2, skipped: 0 } }));
     const user = userEvent.setup();
     const { getByLabelText, getByRole, getByText } = await renderScreen();
 

@@ -88,11 +88,7 @@ export function useExportAccountingXlsx() {
       year: number;
       month?: string;
     }) => {
-      const { bytes, filename } = await downloadAccountingXlsx(
-        input.kind,
-        input.year,
-        input.month,
-      );
+      const { bytes, filename } = await downloadAccountingXlsx(input.kind, input.year, input.month);
       const file = new File(Paths.cache, filename);
       await file.write(bytes);
       return filename;
