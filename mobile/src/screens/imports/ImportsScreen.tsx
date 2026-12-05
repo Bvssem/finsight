@@ -3,17 +3,22 @@
  * per-import rollback. Row errors of failed imports are displayed inline.
  */
 import { useState } from "react";
-import { ActivityIndicator, FlatList, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, FlatList, StyleSheet, Switch, Text, View } from "react-native";
 import { Button } from "../../components/ui/Button";
 import { ErrorBanner } from "../../components/ui/ErrorBanner";
 import { Screen } from "../../components/ui/Screen";
 import { TextField } from "../../components/ui/TextField";
-import { useImportCsvText, useImports, useRollbackImport } from "../../hooks/useImports";
+import {
+  useAnalyzeCsvText,
+  useImportCsvText,
+  useImports,
+  useRollbackImport,
+} from "../../hooks/useImports";
 import { mapApiErrorToFrench } from "../../i18n/errors";
 import { t, type FrKey } from "../../i18n/fr";
 import { formatDateFr } from "../../utils/dates";
 import { useTheme } from "../../theme/ThemeProvider";
-import type { ImportItem } from "../../api/types";
+import type { ImportAnalysis, ImportItem } from "../../api/types";
 
 const SOURCE_LABEL: Record<ImportItem["source"], FrKey> = {
   csv: "imports.source.csv",
@@ -34,9 +39,13 @@ export function ImportsScreen() {
 
   const [filename, setFilename] = useState("");
   const [content, setContent] = useState("");
+  const [skipDuplicates, setSkipDuplicates] = useState(true);
   const [importError, setImportError] = useState<string | null>(null);
   const [importDone, setImportDone] = useState<string | null>(null);
   const importMutation = useImportCsvText();
+  const [analysisError, setAnalysisError] = useState<string | null>(null);
+  const [analysis, setAnalysis] = useState<ImportAnalysis | null>(null);
+  const analyzeMutation = useAnalyzeCsvText();
 
   const [rollbackError, setRollbackError] = useState<string | null>(null);
   const [rollbackDone, setRollbackDone] = useState<string | null>(null);
@@ -53,15 +62,46 @@ export function ImportsScreen() {
       setImportError(t("imports.validation.contentRequired"));
       return;
     }
+    setAnalysis(null);
+    setAnalysisError(null);
     try {
       const result = await importMutation.mutateAsync({
         filename: filename.trim(),
         content,
+        skipDuplicates,
       });
-      setImportDone(t("imports.imported").replace("{imported}", String(result.counts.imported)));
+      let done = t("imports.imported").replace("{imported}", String(result.counts.imported));
+      if (result.counts.duplicates > 0) {
+        const key = skipDuplicates ? "imports.duplicatesSkipped" : "imports.duplicatesImported";
+        done += " " + t(key).replace("{count}", String(result.counts.duplicates));
+      }
+      setImportDone(done);
       setContent("");
     } catch {
       setImportError(mapApiErrorToFrench(importMutation.error));
+    }
+  };
+
+  const analyze = async () => {
+    setAnalysisError(null);
+    setAnalysis(null);
+    setImportError(null);
+    if (filename.trim() === "") {
+      setAnalysisError(t("imports.validation.filenameRequired"));
+      return;
+    }
+    if (content.trim() === "") {
+      setAnalysisError(t("imports.validation.contentRequired"));
+      return;
+    }
+    try {
+      const result = await analyzeMutation.mutateAsync({
+        filename: filename.trim(),
+        content,
+      });
+      setAnalysis(result);
+    } catch {
+      setAnalysisError(mapApiErrorToFrench(analyzeMutation.error));
     }
   };
 
@@ -108,14 +148,80 @@ export function ImportsScreen() {
         multiline
         accessibilityHint={t("imports.pasteHint")}
       />
-      <Button
-        title={t("imports.submit")}
-        onPress={() => void submit()}
-        loading={importMutation.isPending}
-      />
+      <View style={[styles.switchRow, { borderColor: colors.border }]}>
+        <View style={styles.switchText}>
+          <Text style={{ color: colors.text, fontSize: 14 }}>
+            {t("imports.skipDuplicatesLabel")}
+          </Text>
+          <Text style={[styles.hint, { color: colors.textMuted }]}>
+            {t("imports.skipDuplicatesHint")}
+          </Text>
+        </View>
+        <Switch
+          value={skipDuplicates}
+          onValueChange={(value) => {
+            setSkipDuplicates(value);
+            setImportDone(null);
+          }}
+          trackColor={{ true: colors.primary, false: colors.border }}
+          accessibilityLabel={t("imports.skipDuplicatesLabel")}
+        />
+      </View>
+      <View style={styles.formActions}>
+        <Button
+          title={t("imports.submit")}
+          onPress={() => void submit()}
+          loading={importMutation.isPending}
+        />
+        <Button
+          title={t("imports.analyze")}
+          onPress={() => void analyze()}
+          loading={analyzeMutation.isPending}
+          variant="secondary"
+        />
+      </View>
       <ErrorBanner message={importError} />
       {importDone ? (
         <Text style={[styles.success, { color: colors.success }]}>{importDone}</Text>
+      ) : null}
+      <ErrorBanner message={analysisError} />
+      {analysis ? (
+        <View style={[styles.analysisCard, { backgroundColor: colors.surface }]}>
+          <Text style={[styles.analysisTitle, { color: colors.text }]}>
+            {t("imports.analysisSummary")
+              .replace("{rows}", String(analysis.rows))
+              .replace("{valid}", String(analysis.valid))
+              .replace("{duplicates}", String(analysis.duplicates.length))
+              .replace("{fresh}", String(analysis.fresh))}
+          </Text>
+          {analysis.invalid.length > 0 ? (
+            <Text style={{ color: colors.danger, fontSize: 12 }}>
+              {t("imports.analysisInvalidTitle")}
+            </Text>
+          ) : null}
+          {analysis.invalid.slice(0, 3).map((error) => (
+            <Text
+              key={`inv-${error.row}-${error.field}`}
+              style={{ color: colors.danger, fontSize: 12 }}
+            >
+              {`L${error.row} · ${error.field ?? ""} — ${error.message}`}
+            </Text>
+          ))}
+          {analysis.duplicates.slice(0, 3).map((finding) => (
+            <Text
+              key={`dup-${finding.row}-${finding.reason}`}
+              style={{ color: colors.textMuted, fontSize: 12 }}
+            >
+              {t(
+                finding.reason === "in_file"
+                  ? "imports.duplicateInFile"
+                  : "imports.duplicateExisting",
+              )
+                .replace("{row}", String(finding.row))
+                .replace("{amount}", finding.amount)}
+            </Text>
+          ))}
+        </View>
       ) : null}
 
       <Text style={[styles.section, { color: colors.primary }]}>{t("imports.historySection")}</Text>
@@ -164,6 +270,13 @@ export function ImportsScreen() {
                   .replace("{rows}", String(item.counts.rows))
                   .replace("{imported}", String(item.counts.imported))
                   .replace("{skipped}", String(item.counts.skipped))}
+                {item.counts.duplicates > 0
+                  ? " · " +
+                    t("imports.countsDuplicates").replace(
+                      "{duplicates}",
+                      String(item.counts.duplicates),
+                    )
+                  : ""}
                 {" · "}
                 {formatDateFr(item.createdAt)}
                 {item.account ? ` · ${item.account.name}` : ""}
@@ -215,4 +328,17 @@ const styles = StyleSheet.create({
   cardMeta: { fontSize: 12 },
   errorList: { gap: 2 },
   errorTitle: { fontSize: 13, fontWeight: "700" },
+  switchRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    borderWidth: 1,
+    borderRadius: 12,
+    padding: 12,
+  },
+  switchText: { flex: 1, gap: 2 },
+  hint: { fontSize: 12 },
+  formActions: { flexDirection: "row", gap: 8, marginTop: 4 },
+  analysisCard: { borderRadius: 12, padding: 14, gap: 4 },
+  analysisTitle: { fontSize: 13, fontWeight: "600" },
 });
