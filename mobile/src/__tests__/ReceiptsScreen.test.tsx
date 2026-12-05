@@ -117,7 +117,8 @@ async function renderScreen() {
   return render(
     <QueryClientProvider client={client}>
       <ThemeProvider>
-        <ReceiptsScreen />\n      </ThemeProvider>
+        <ReceiptsScreen />
+      </ThemeProvider>
     </QueryClientProvider>,
   );
 }
@@ -184,7 +185,7 @@ describe("ReceiptsScreen", () => {
     expect(getByText("TVA 19 % : 7,269 TND")).toBeOnTheScreen();
     expect(getByText("Confiance : 86 %")).toBeOnTheScreen();
 
-    await user.press(getByRole("button", { name: "Lier · 45,500 TND"}));
+    await user.press(getByRole("button", { name: "Lier · 45,500 TND" }));
     await waitFor(() => {
       expect(mockedAttach).toHaveBeenCalledWith("doc-1", "tx-1");
     });
@@ -256,7 +257,7 @@ describe("ReceiptsScreen", () => {
     await waitFor(() => {
       expect(getByRole("button", { name: "Ajouter un reçu" })).toBeOnTheScreen();
     });
-    await user.press(getByRole("button", { name: "Ajouter un reçu"}));
+    await user.press(getByRole("button", { name: "Ajouter un reçu" }));
 
     await waitFor(() => {
       expect(mockedUpload).toHaveBeenCalledWith("photo-recu.jpg", "aGVsbG8=", null);
@@ -279,11 +280,11 @@ describe("ReceiptsScreen", () => {
     await waitFor(() => {
       expect(getByRole("button", { name: "Scanner" })).toBeOnTheScreen();
     });
-    await user.press(getByRole("button", { name: "Scanner"}));
+    await user.press(getByRole("button", { name: "Scanner" }));
     await waitFor(() => {
       expect(getByRole("button", { name: "Créer un brouillon" })).toBeOnTheScreen();
     });
-    await user.press(getByRole("button", { name: "Créer un brouillon"}));
+    await user.press(getByRole("button", { name: "Créer un brouillon" }));
 
     await waitFor(() => {
       expect(mockedCreateDraft).toHaveBeenCalledWith("doc-1");
@@ -308,7 +309,7 @@ describe("ReceiptsScreen", () => {
     expect(getByText("45,500 TND · 5 déc. 2026")).toBeOnTheScreen();
     expect(getByText("MONOPRIX")).toBeOnTheScreen();
 
-    await user.press(getByRole("button", { name: "Confirmer"}));
+    await user.press(getByRole("button", { name: "Confirmer" }));
     await waitFor(() => {
       expect(mockedConfirmDraft).toHaveBeenCalledWith("doc-1", {});
     });
@@ -327,7 +328,7 @@ describe("ReceiptsScreen", () => {
     });
 
     // Confirming without a date shows a hint, nothing is sent.
-    await user.press(getByRole("button", { name: "Confirmer"}));
+    await user.press(getByRole("button", { name: "Confirmer" }));
     await waitFor(() => {
       expect(getByText("Saisissez la date du reçu (AAAA-MM-JJ).")).toBeOnTheScreen();
     });
@@ -339,7 +340,7 @@ describe("ReceiptsScreen", () => {
       transaction: transaction(),
       document: document({ transactionId: "tx-1" }),
     });
-    await user.press(getByRole("button", { name: "Confirmer"}));
+    await user.press(getByRole("button", { name: "Confirmer" }));
     await waitFor(() => {
       expect(mockedConfirmDraft).toHaveBeenCalledWith("doc-1", { date: "2026-12-06" });
     });
@@ -354,7 +355,7 @@ describe("ReceiptsScreen", () => {
     await waitFor(() => {
       expect(getByText("Brouillon en attente")).toBeOnTheScreen();
     });
-    await user.press(getByRole("button", { name: "Abandonner"}));
+    await user.press(getByRole("button", { name: "Abandonner" }));
 
     await waitFor(() => {
       expect(mockedDiscardDraft).toHaveBeenCalledWith("doc-1");
@@ -376,11 +377,11 @@ describe("ReceiptsScreen", () => {
     await waitFor(() => {
       expect(getByRole("button", { name: "Scanner" })).toBeOnTheScreen();
     });
-    await user.press(getByRole("button", { name: "Scanner"}));
+    await user.press(getByRole("button", { name: "Scanner" }));
     await waitFor(() => {
       expect(getByRole("button", { name: "Créer un brouillon" })).toBeOnTheScreen();
     });
-    await user.press(getByRole("button", { name: "Créer un brouillon"}));
+    await user.press(getByRole("button", { name: "Créer un brouillon" }));
 
     await waitFor(() => {
       expect(getByText("Un brouillon existe déjà pour ce reçu.")).toBeOnTheScreen();
