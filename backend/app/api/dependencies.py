@@ -171,7 +171,9 @@ def get_receipt_service() -> ReceiptService:
     """Build a ReceiptService bound to the current application's database.
 
     The OCR engine language comes from the app config (``fra`` by default,
-    falling back to ``eng`` when the traineddata file is missing).
+    falling back to ``eng`` when the traineddata file is missing). The
+    transaction service backs the draft confirmation flow (Phase 3), which
+    reuses the regular transaction creation validation.
     """
     db = get_db()
     return ReceiptService(
@@ -180,6 +182,12 @@ def get_receipt_service() -> ReceiptService:
         categories=CategoriesRepository(db),
         engine=OcrEngine(language=current_app.config["OCR_LANGUAGE"]),
         audit=AuditService(AuditLogsRepository(db)),
+        transaction_service=TransactionService(
+            transactions=TransactionsRepository(db),
+            categories=CategoriesRepository(db),
+            accounts=AccountsRepository(db),
+            audit=AuditService(AuditLogsRepository(db)),
+        ),
     )
 
 
