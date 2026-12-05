@@ -114,7 +114,11 @@ export function AssetsScreen() {
         keyboardType="number-pad"
         accessibilityHint={t("assets.usefulYearsHint")}
       />
-      <Button title={t("assets.submit")} onPress={() => void submit()} loading={createMutation.isPending} />
+      <Button
+        title={t("assets.submit")}
+        onPress={() => void submit()}
+        loading={createMutation.isPending}
+      />
       <ErrorBanner message={formError} />
 
       <Text style={[styles.section, { color: colors.primary }]}>{t("assets.listSection")}</Text>
@@ -164,10 +168,7 @@ export function AssetsScreen() {
                 {t("assets.usefulYearsCount").replace("{years}", String(item.usefulYears))}
               </Text>
               <Text style={[styles.cardMeta, { color: colors.text }]}>
-                {t("assets.depreciation").replace(
-                  "{annual}",
-                  formatTnd(item.annualDepreciation),
-                )}
+                {t("assets.depreciation").replace("{annual}", formatTnd(item.annualDepreciation))}
                 {" · "}
                 {t("assets.accumulated").replace(
                   "{accumulated}",

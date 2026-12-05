@@ -14,7 +14,12 @@ import { Button } from "../../components/ui/Button";
 import { ErrorBanner } from "../../components/ui/ErrorBanner";
 import { Screen } from "../../components/ui/Screen";
 import { TextField } from "../../components/ui/TextField";
-import { useAccount, useCreateAccount, useDeleteAccount, useUpdateAccount } from "../../hooks/useAccounts";
+import {
+  useAccount,
+  useCreateAccount,
+  useDeleteAccount,
+  useUpdateAccount,
+} from "../../hooks/useAccounts";
 import { useEntities } from "../../hooks/useEntities";
 import { mapApiErrorToFrench } from "../../i18n/errors";
 import { t } from "../../i18n/fr";
@@ -33,9 +38,11 @@ const accountSchema = z.object({
   name: z.string().min(1, { error: t("accountForm.validation.nameRequired") }),
   type: z.enum(["cash", "bank", "card", "savings"]),
   entityId: z.string(), // "" = no entity
-  openingBalance: z.string().refine((value) => value === "" || parseSignedAmountInput(value) !== null, {
-    error: t("accountForm.validation.balanceInvalid"),
-  }),
+  openingBalance: z
+    .string()
+    .refine((value) => value === "" || parseSignedAmountInput(value) !== null, {
+      error: t("accountForm.validation.balanceInvalid"),
+    }),
 });
 
 type AccountFormValues = z.infer<typeof accountSchema>;
@@ -77,20 +84,25 @@ export function AccountFormScreen({ navigation, route }: AccountFormScreenProps)
         openingBalance: existing ? existing.openingBalance.replace(".", ",") : "",
       }}
       entities={entitiesQuery.data ?? []}
-      submitting={
-        createMutation.isPending || updateMutation.isPending || deleteMutation.isPending
-      }
+      submitting={createMutation.isPending || updateMutation.isPending || deleteMutation.isPending}
       onSubmit={(values, archived) => {
         const input = {
           name: values.name.trim(),
           type: values.type,
           entityId: values.entityId === "" ? null : values.entityId,
           ...(values.openingBalance !== ""
-            ? { openingBalance: toApiAmount(parseSignedAmountInput(values.openingBalance) as number) }
+            ? {
+                openingBalance: toApiAmount(
+                  parseSignedAmountInput(values.openingBalance) as number,
+                ),
+              }
             : {}),
         };
         if (editing) {
-          return updateMutation.mutateAsync({ id: accountId as string, changes: { ...input, archived } });
+          return updateMutation.mutateAsync({
+            id: accountId as string,
+            changes: { ...input, archived },
+          });
         }
         return createMutation.mutateAsync(input);
       }}
