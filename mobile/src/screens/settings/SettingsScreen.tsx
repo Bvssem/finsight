@@ -4,12 +4,17 @@
  * receipts, reports) and session actions.
  */
 import { useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, Share, StyleSheet, Text, View } from "react-native";
 import { Button } from "../../components/ui/Button";
 import { ErrorBanner } from "../../components/ui/ErrorBanner";
 import { Screen } from "../../components/ui/Screen";
 import { TextField } from "../../components/ui/TextField";
-import { useChangePassword, useUpdateProfile } from "../../hooks/useUsers";
+import {
+  useChangePassword,
+  useDeleteMyAccount,
+  useExportMyData,
+  useUpdateProfile,
+} from "../../hooks/useUsers";
 import { mapApiErrorToFrench } from "../../i18n/errors";
 import { t } from "../../i18n/fr";
 import { useTheme, type ThemeMode } from "../../theme/ThemeProvider";
@@ -17,6 +22,20 @@ import { useAuthStore } from "../../stores/authStore";
 import type { SettingsNavigationProp } from "../../navigation/types";
 
 const THEME_MODES: ThemeMode[] = ["system", "light", "dark"];
+
+/** French labels for the main export sections (Phase 2). */
+const EXPORT_SECTION_LABELS: Record<string, string> = {
+  transactions: "Transactions",
+  budgets: "Budgets",
+  categories: "Catégories",
+  accounts: "Comptes",
+  entities: "Entités",
+  documents: "Documents",
+  imports: "Imports",
+  assets: "Actifs",
+  journal_entries: "Écritures",
+  notifications: "Notifications",
+};
 
 const THEME_LABELS: Record<ThemeMode, string> = {
   system: t("settings.theme.system"),
@@ -43,6 +62,14 @@ export function SettingsScreen({ navigation }: { navigation?: SettingsNavigation
   const passwordMutation = useChangePassword();
 
   const [logoutError, setLogoutError] = useState<string | null>(null);
+
+  const exportMutation = useExportMyData();
+  const [exportError, setExportError] = useState<string | null>(null);
+
+  const deleteMutation = useDeleteMyAccount();
+  const [deletePassword, setDeletePassword] = useState("");
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const saveProfile = async () => {
     setProfileError(null);
@@ -101,6 +128,48 @@ export function SettingsScreen({ navigation }: { navigation?: SettingsNavigation
       await logoutAllDevices();
     } catch {
       setLogoutError(t("errors.default"));
+    }
+  };
+
+  const runExport = async () => {
+    setExportError(null);
+    try {
+      await exportMutation.mutateAsync();
+    } catch (error) {
+      setExportError(mapApiErrorToFrench(error));
+    }
+  };
+
+  const shareExport = async () => {
+    if (exportMutation.data === undefined) return;
+    try {
+      await Share.share({
+        message: exportMutation.data.raw,
+        title: "FinSight — export de mes données",
+      });
+    } catch {
+      // The user dismissed the share sheet; nothing to report.
+    }
+  };
+
+  const startDelete = () => {
+    if (deletePassword === "") {
+      setDeleteError(t("settings.validation.deletePasswordRequired"));
+      return;
+    }
+    setDeleteError(null);
+    setConfirmDelete(true);
+  };
+
+  const confirmDeleteAccount = async () => {
+    setDeleteError(null);
+    try {
+      await deleteMutation.mutateAsync(deletePassword);
+      // On success the hook clears the session; the navigator switches to
+      // the login stack and this screen unmounts.
+    } catch (error) {
+      setConfirmDelete(false);
+      setDeleteError(mapApiErrorToFrench(error));
     }
   };
 
@@ -273,6 +342,74 @@ export function SettingsScreen({ navigation }: { navigation?: SettingsNavigation
       ) : null}
 
       <Text style={[styles.section, { color: colors.primary }]}>
+        {t("settings.privacySection")}
+      </Text>
+      <Button
+        title={t("settings.exportData")}
+        onPress={() => void runExport()}
+        loading={exportMutation.isPending}
+        variant="secondary"
+      />
+      {exportMutation.data ? (
+        <View style={[styles.card, { backgroundColor: colors.surface }]}>
+          {Object.entries(EXPORT_SECTION_LABELS).map(([section, label]) => (
+            <View key={section} style={styles.statRow}>
+              <Text style={{ color: colors.textMuted, flex: 1 }}>{label}</Text>
+              <Text style={{ color: colors.text, fontWeight: "700" }}>
+                {String(exportMutation.data.counts[section] ?? 0)}
+              </Text>
+            </View>
+          ))}
+          <Button
+            title={t("settings.exportShare")}
+            onPress={() => void shareExport()}
+            variant="secondary"
+          />
+        </View>
+      ) : null}
+      <ErrorBanner message={exportError} />
+
+      {!deleteMutation.isSuccess ? (
+        <>
+          <Text style={[styles.danger, { color: colors.danger }]}>
+            {t("settings.deleteAccountWarning")}
+          </Text>
+          <TextField
+            label={t("settings.deletePasswordLabel")}
+            value={deletePassword}
+            onChangeText={(value) => {
+              setDeletePassword(value);
+              setConfirmDelete(false);
+            }}
+            secureTextEntry
+            autoCapitalize="none"
+          />
+          {confirmDelete ? (
+            <View style={styles.row}>
+              <Button
+                title={t("settings.deleteAccountConfirm")}
+                onPress={() => void confirmDeleteAccount()}
+                loading={deleteMutation.isPending}
+                variant="danger"
+              />
+              <Button
+                title={t("settings.deleteAccountCancel")}
+                onPress={() => setConfirmDelete(false)}
+                variant="secondary"
+              />
+            </View>
+          ) : (
+            <Button title={t("settings.deleteAccount")} onPress={startDelete} variant="danger" />
+          )}
+          <ErrorBanner message={deleteError} />
+        </>
+      ) : (
+        <Text style={[styles.success, { color: colors.success }]}>
+          {t("settings.deleteAccountDone")}
+        </Text>
+      )}
+
+      <Text style={[styles.section, { color: colors.primary }]}>
         {t("settings.sessionSection")}
       </Text>
       <Button
@@ -296,6 +433,10 @@ const styles = StyleSheet.create({
   section: { fontSize: 13, fontWeight: "700", textTransform: "uppercase", marginTop: 18 },
   label: { fontSize: 14, fontWeight: "600" },
   success: { fontSize: 13, fontWeight: "600" },
+  danger: { fontSize: 13, fontWeight: "600" },
+  card: { borderRadius: 12, padding: 12, gap: 8 },
+  statRow: { flexDirection: "row", justifyContent: "space-between", paddingVertical: 2 },
+  row: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   themeRow: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 4 },
   themeChip: {
     borderRadius: 999,
