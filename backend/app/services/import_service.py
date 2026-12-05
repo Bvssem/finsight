@@ -1,4 +1,5 @@
-"""Import service: CSV/Excel parsing, validated bulk creation, rollback.
+"""Import service: CSV/Excel parsing, validated bulk creation, rollback,
+duplicate detection and dry-run analysis (Phase 1).
 
 Import rules (all-or-nothing for files):
   * a row is validated against the same TND money rules as the API;
@@ -8,9 +9,23 @@ Import rules (all-or-nothing for files):
   * a successful import can be rolled back: every transaction carrying the
     import's id is deleted and the import becomes ``rolled_back``.
 
+Duplicate detection (Phase 1):
+  * a duplicate row repeats the key (account, date, type, exact TND amount,
+    category) of an EARLIER row of the same file or of an existing
+    transaction of the same user — the note is deliberately not part of the
+    key (bank exports vary it);
+  * with ``skip_duplicates`` (the default) duplicate rows are skipped:
+    ``counts.duplicates`` reports them and ``counts.skipped`` counts them;
+  * with ``skip_duplicates=False`` every valid row is imported, duplicates
+    included (``counts.duplicates`` still reports how many they were);
+  * :meth:`analyze` runs the same pipeline as a dry run: nothing is
+    persisted, no transaction is created, the report lists invalid rows and
+    duplicates with their reason (``in_file`` / ``existing``).
+
 Bank synchronization reuses this machinery through :meth:`create_from_rows`
 (rows already normalized by the provider, duplicates skipped instead of
-failing the import).
+failing the import; the bank path dedupes on ``external_id``, not on the
+duplicate key).
 """
 
 from __future__ import annotations
@@ -34,7 +49,13 @@ from app.repositories.accounts import AccountsRepository
 from app.repositories.categories import CategoriesRepository
 from app.repositories.imports import ImportsRepository
 from app.repositories.transactions import TransactionsRepository
-from app.schemas.imports import MAX_ROW_ERRORS_KEPT, import_public
+from app.schemas.imports import (
+    MAX_ROW_ERRORS_KEPT,
+    DuplicateFinding,
+    ImportAnalyzeResult,
+    RowErrorPublic,
+    import_public,
+)
 from app.services.audit_service import AuditService
 
 #: Header aliases per logical column (English + French, case-insensitive).
@@ -111,8 +132,14 @@ class ImportService:
         data: bytes,
         account_id: ObjectId | None,
         request: Request,
+        skip_duplicates: bool = True,
     ) -> dict[str, Any]:
         """Parse + import a CSV or Excel file (multipart upload).
+
+        Args:
+            skip_duplicates: skip rows duplicating an earlier row of the
+                file or an existing transaction (default). ``False`` imports
+                everything, duplicates included.
 
         Raises:
             ApiError: 413 file too large, 415 unsupported format, 422 row
@@ -135,6 +162,7 @@ class ImportService:
             rows=rows,
             account_id=account_id,
             request=request,
+            skip_duplicates=skip_duplicates,
         )
 
     def create_from_json(
@@ -145,6 +173,7 @@ class ImportService:
         content: str,
         account_id: ObjectId | None,
         request: Request,
+        skip_duplicates: bool = True,
     ) -> dict[str, Any]:
         """Import CSV text sent as JSON (mobile paste/pick-as-text path)."""
         data = content.encode("utf-8")
@@ -156,6 +185,7 @@ class ImportService:
             data=data,
             account_id=account_id,
             request=request,
+            skip_duplicates=skip_duplicates,
         )
 
     # ------------------------------------------------------------ history ops
@@ -206,6 +236,82 @@ class ImportService:
             transactions_deleted=deleted,
         )
         return import_public(updated or document)
+
+    # ------------------------------------------------- dry-run analysis (Phase 1)
+
+    def analyze(
+        self,
+        *,
+        user_id: ObjectId,
+        filename: str,
+        data: bytes,
+        account_id: ObjectId | None,
+        request: Request,
+    ) -> dict[str, Any]:
+        """Dry-run an import: validate and detect duplicates, persist nothing.
+
+        Row-level problems are reported in the result (that is the point of
+        the dry run); file-level problems still raise the same ``ApiError``
+        as a real import (413 too large, 415 bad format, 422 empty / too
+        many rows, 404 bad account).
+        """
+        max_bytes = current_app.config["IMPORT_MAX_FILE_BYTES"]
+        if len(data) > max_bytes:
+            raise ApiError(
+                413,
+                ErrorCode.IMPORT_FILE_TOO_LARGE,
+                f"The file exceeds the {max_bytes // 1024} KiB import limit.",
+            )
+        source = self._detect_source(filename, data)
+        rows = self._parse_rows(source, data)
+        if not rows:
+            raise ApiError(422, ErrorCode.IMPORT_EMPTY, "The file has a header but no rows.")
+
+        if account_id:
+            self._resolve_account(user_id, account_id)
+        categories_by_name = self._category_index(user_id)
+
+        invalid: list[dict[str, Any]] = []
+        parsed: list[ParsedRow] = []
+        positions: list[int] = []
+        for position, raw in enumerate(rows, start=2):
+            try:
+                parsed.append(self._validate_row(raw, categories_by_name))
+                positions.append(position)
+            except ApiError as exc:
+                invalid.append(
+                    {
+                        "row": position,
+                        "field": exc.details[0]["field"] if exc.details else None,
+                        "message": exc.message,
+                    }
+                )
+
+        findings = self._find_duplicates(
+            user_id=user_id,
+            parsed=parsed,
+            positions=positions,
+            account_id=account_id,
+            categories_by_name=categories_by_name,
+        )
+        result = ImportAnalyzeResult(
+            rows=len(rows),
+            valid=len(parsed),
+            invalid=[RowErrorPublic(**item) for item in invalid],
+            duplicates=[DuplicateFinding(**finding) for finding in findings],
+            fresh=len(parsed) - len(findings),
+        ).model_dump(mode="json")
+        self._audit.log(
+            AuditAction.IMPORT_ANALYZE,
+            user_id=user_id,
+            request=request,
+            filename=filename,
+            source=source,
+            rows=len(rows),
+            invalid=len(invalid),
+            duplicates=len(findings),
+        )
+        return result
 
     # --------------------------------------------------------- provider import
 
@@ -369,6 +475,7 @@ class ImportService:
         rows: Sequence[dict[str, str]],
         account_id: ObjectId | None,
         request: Request,
+        skip_duplicates: bool = True,
     ) -> dict[str, Any]:
         if not rows:
             raise ApiError(422, ErrorCode.IMPORT_EMPTY, "The file has a header but no rows.")
@@ -378,9 +485,11 @@ class ImportService:
 
         errors: list[dict[str, Any]] = []
         parsed: list[ParsedRow] = []
+        positions: list[int] = []
         for position, raw in enumerate(rows, start=2):  # row 1 is the header
             try:
                 parsed.append(self._validate_row(raw, categories_by_name))
+                positions.append(position)
             except ApiError as exc:
                 errors.append(
                     {
@@ -401,7 +510,7 @@ class ImportService:
                 account_id=account_id,
                 account=account,
                 status="failed",
-                counts={"rows": len(rows), "imported": 0, "skipped": 0},
+                counts={"rows": len(rows), "imported": 0, "skipped": 0, "duplicates": 0},
                 now=now,
             )
             record["row_errors"] = errors[:MAX_ROW_ERRORS_KEPT]
@@ -426,6 +535,26 @@ class ImportService:
                 },
             )
 
+        # Phase 1: duplicate detection (earlier rows of the same file and
+        # existing transactions of this user share the duplicate key).
+        findings = self._find_duplicates(
+            user_id=user_id,
+            parsed=parsed,
+            positions=positions,
+            account_id=account_id,
+            categories_by_name=categories_by_name,
+        )
+        duplicate_rows = {finding["row"] for finding in findings}
+        kept = (
+            list(zip(positions, parsed, strict=True))
+            if not skip_duplicates
+            else [
+                pair
+                for pair in zip(positions, parsed, strict=True)
+                if pair[0] not in duplicate_rows
+            ]
+        )
+
         record = self._new_import_record(
             user_id=user_id,
             source=source,
@@ -433,7 +562,12 @@ class ImportService:
             account_id=account_id,
             account=account,
             status="completed",
-            counts={"rows": len(parsed), "imported": len(parsed), "skipped": 0},
+            counts={
+                "rows": len(rows),
+                "imported": len(kept),
+                "skipped": len(rows) - len(kept) if skip_duplicates else 0,
+                "duplicates": len(findings),
+            },
             now=now,
         )
         inserted = self._imports.insert(record)
@@ -445,7 +579,7 @@ class ImportService:
                 import_id=inserted["_id"],
                 now=now,
             )
-            for row in parsed
+            for _, row in kept
         ]
         self._transactions.insert_many(documents)
         self._audit.log(
@@ -454,10 +588,72 @@ class ImportService:
             request=request,
             import_id=str(inserted["_id"]),
             source=source,
-            rows=len(parsed),
-            imported=len(parsed),
+            rows=len(rows),
+            imported=len(kept),
+            skip_duplicates=skip_duplicates,
+            duplicates=len(findings),
         )
         return import_public(inserted)
+
+    # ------------------------------------------- duplicate detection (Phase 1)
+
+    def _find_duplicates(
+        self,
+        *,
+        user_id: ObjectId,
+        parsed: Sequence[ParsedRow],
+        positions: Sequence[int],
+        account_id: ObjectId | None,
+        categories_by_name: dict[tuple[str, str], ObjectId],
+    ) -> Sequence[dict[str, Any]]:
+        """Flag rows duplicating an earlier row or an existing transaction.
+
+        The duplicate key is ``(account_id, date, type, amount, category_id)``:
+        same import account, same day, same direction, same exact TND amount
+        (3 decimals) and same category. The note is deliberately excluded —
+        bank exports frequently vary it. Later occurrences of a key inside
+        the file are ``in_file`` duplicates (the first row is kept); keys
+        already present in the user's transactions are ``existing``
+        duplicates. The lookup is scoped by ``user_id``: another user's
+        identical transaction is never a duplicate (IDOR safety).
+        """
+        names_by_id = {category_id: name for (_, name), category_id in categories_by_name.items()}
+        seen: set[tuple[Any, ...]] = set()
+        findings: list[dict[str, Any]] = []
+        candidates: list[tuple[int, ParsedRow, tuple[Any, ...]]] = []
+        for position, row in zip(positions, parsed, strict=True):
+            key = (account_id, row.date, row.type, row.amount, row.category_id)
+            if key in seen:
+                findings.append(self._duplicate_finding(position, row, "in_file", names_by_id))
+                continue
+            seen.add(key)
+            candidates.append((position, row, key))
+        if candidates:
+            distinct_dates = sorted({row.date for _, row, _ in candidates})
+            existing = self._transactions.existing_duplicate_keys(user_id, distinct_dates)
+            for position, row, key in candidates:
+                if key in existing:
+                    findings.append(self._duplicate_finding(position, row, "existing", names_by_id))
+        findings.sort(key=lambda finding: finding["row"])
+        return findings
+
+    @staticmethod
+    def _duplicate_finding(
+        position: int,
+        row: ParsedRow,
+        reason: str,
+        names_by_id: dict[ObjectId, str],
+    ) -> dict[str, Any]:
+        """One duplicate report entry (row numbers start at 2: 1 = header)."""
+        return {
+            "row": position,
+            "reason": reason,
+            "date": row.date,
+            "type": row.type,
+            "amount": f"{row.amount:.3f}",
+            "category": names_by_id.get(row.category_id, "") if row.category_id else "",
+            "note": row.note,
+        }
 
     def _validate_row(
         self, raw: dict[str, str], categories_by_name: dict[tuple[str, str], ObjectId]
