@@ -119,3 +119,10 @@ class UsersRepository(BaseRepository):
             {"$set": {"is_active": is_active}, "$inc": {"version": 1}},
             return_document=True,
         )
+
+    # -------------------------------------------- account lifecycle (Phase 2)
+
+    def delete_by_id(self, user_id: ObjectId) -> bool:
+        """Delete the account itself (last step of the deletion cascade)."""
+        result = self._collection.delete_one({"_id": user_id})
+        return result.deleted_count == 1

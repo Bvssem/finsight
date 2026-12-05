@@ -78,6 +78,17 @@ class NotificationsRepository(BaseRepository):
     def count_unread(self, user_id: ObjectId) -> int:
         return self._collection.count_documents({"user_id": user_id, "read_at": None})
 
+    # -------------------------------------------- account lifecycle (Phase 2)
+
+    def delete_all_for_user(self, user_id: ObjectId) -> int:
+        """Delete EVERY notification of the user (account deletion cascade)."""
+        result = self._collection.delete_many({"user_id": user_id})
+        return int(result.deleted_count)
+
+    def export_all_for_user(self, user_id: ObjectId) -> list[dict[str, Any]]:
+        """The user's full notification history (data export; no pagination)."""
+        return list(self._collection.find({"user_id": user_id}).sort("_id", 1))
+
 
 class NotificationSettingsRepository(BaseRepository):
     """Persistence for the per-user ``notification_settings`` collection."""
@@ -100,3 +111,14 @@ class NotificationSettingsRepository(BaseRepository):
         )
         assert document is not None  # upsert=True always returns a document
         return document
+
+    # -------------------------------------------- account lifecycle (Phase 2)
+
+    def delete_all_for_user(self, user_id: ObjectId) -> int:
+        """Delete the settings document (account deletion cascade)."""
+        result = self._collection.delete_many({"user_id": user_id})
+        return int(result.deleted_count)
+
+    def export_all_for_user(self, user_id: ObjectId) -> list[dict[str, Any]]:
+        """The settings documents of the user (0 or 1; uniform export shape)."""
+        return list(self._collection.find({"user_id": user_id}).sort("_id", 1))
