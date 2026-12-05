@@ -1,5 +1,5 @@
 /** Admin console API calls (Sprint 8; requires the admin role). */
-import { apiGet, apiPost } from "./client";
+import { apiDelete, apiGet, apiPost } from "./client";
 import type { AdminAuditEntry, AdminStats, AdminUserPage } from "./types";
 
 interface ApiAdminUserDto {
@@ -96,6 +96,15 @@ export function setAdminUserRole(userId: string, role: "user" | "admin"): Promis
 /** Disables an account (revokes its sessions) or re-enables it. */
 export function setAdminUserActive(userId: string, isActive: boolean): Promise<void> {
   return apiPost<void>(`api/v1/admin/users/${userId}/${isActive ? "enable" : "disable"}`);
+}
+
+/**
+ * Permanently deletes a user and all their data (Phase 2). The server
+ * refuses self-deletion; the cascade and per-collection counts are shared
+ * with the self-service route.
+ */
+export function deleteAdminUser(userId: string): Promise<void> {
+  return apiDelete<void>(`api/v1/admin/users/${userId}`);
 }
 
 /** Read-only paginated audit trail (newest first). */

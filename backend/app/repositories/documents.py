@@ -108,3 +108,24 @@ class DocumentsRepository(BaseRepository):
             {"$set": {"metadata.transaction_id": transaction_id}},
             return_document=True,
         )
+
+    # -------------------------------------------- account lifecycle (Phase 2)
+
+    def delete_all_for_user(self, user_id: ObjectId) -> int:
+        """Delete every user-owned document from the bucket (files + chunks)."""
+        file_ids = [
+            doc["_id"] for doc in self._collection.find({"metadata.user_id": user_id}, {"_id": 1})
+        ]
+        for file_id in file_ids:
+            self._bucket.delete(file_id)
+        return len(file_ids)
+
+    def export_all_for_user(self, user_id: ObjectId) -> list[dict[str, Any]]:
+        """``fs.files`` metadata for the data export.
+
+        Binary contents are deliberately NOT embedded (they can be huge);
+        each file remains individually downloadable through the existing
+        endpoints while the account exists. The export records what was
+        stored: filename, size, content type, scan results and links.
+        """
+        return list(self._collection.find({"metadata.user_id": user_id}).sort("uploadDate", 1))

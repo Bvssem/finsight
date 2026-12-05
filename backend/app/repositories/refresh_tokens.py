@@ -52,3 +52,16 @@ class RefreshTokensRepository(BaseRepository):
         """
         self.revoke(old_token_hash, replaced_by=new_record["jti"])
         self.create(new_record)
+
+    # -------------------------------------------- account lifecycle (Phase 2)
+
+    def delete_all_for_user(self, user_id: ObjectId) -> int:
+        """Physically delete every token of the user (account deletion).
+
+        Unlike :meth:`revoke_all_for_user` the rows are removed, not flagged:
+        the account itself is being deleted, so nothing may remain that
+        could ever be replayed or brute-forced. Credentials are never part
+        of the data export.
+        """
+        result = self._collection.delete_many({"user_id": user_id})
+        return int(result.deleted_count)

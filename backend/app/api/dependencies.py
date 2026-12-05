@@ -38,6 +38,7 @@ from app.services.categories_service import CategoryService
 from app.services.documents_service import DocumentsService
 from app.services.entities_service import EntityService
 from app.services.import_service import ImportService
+from app.services.lifecycle_service import build_lifecycle_service
 from app.services.ml_service import MlService
 from app.services.notifications_service import NotificationsService
 from app.services.ocr_engine import OcrEngine
@@ -129,6 +130,7 @@ def get_users_service() -> UsersService:
         users=UsersRepository(db),
         refresh_tokens=RefreshTokensRepository(db),
         audit=AuditService(AuditLogsRepository(db)),
+        lifecycle=build_lifecycle_service(db),
     )
 
 
@@ -259,5 +261,6 @@ def get_admin_service() -> AdminService:
         assets=AssetsRepository(db),
         audit_logs=AuditLogsRepository(db),
         refresh_tokens=RefreshTokensRepository(db),
+        lifecycle=build_lifecycle_service(db),
         audit=AuditService(AuditLogsRepository(db)),
     )

@@ -33,6 +33,7 @@ from app.repositories.transactions import TransactionsRepository
 from app.repositories.users import UsersRepository
 from app.schemas.auth import user_public
 from app.services.audit_service import AuditService
+from app.services.lifecycle_service import AccountLifecycleService
 
 
 class AdminService:
@@ -48,6 +49,7 @@ class AdminService:
         assets: AssetsRepository,
         audit_logs: AuditLogsRepository,
         refresh_tokens: RefreshTokensRepository,
+        lifecycle: AccountLifecycleService,
         audit: AuditService,
     ) -> None:
         self._users = users
@@ -58,6 +60,7 @@ class AdminService:
         self._assets = assets
         self._audit_logs = audit_logs
         self._refresh_tokens = refresh_tokens
+        self._lifecycle = lifecycle
         self._audit = audit
 
     # ------------------------------------------------------------------ stats
@@ -145,6 +148,41 @@ class AdminService:
             target_user_id=str(target_user_id),
         )
         return user_public(updated)
+
+    def delete_user(
+        self, *, admin_id: ObjectId, target_user_id: ObjectId, request: Request
+    ) -> dict[str, Any]:
+        """Permanently delete another user and all their data.
+
+        Same cascade as the self-service deletion (shared implementation:
+        ``AccountLifecycleService``). Deleting **yourself** is refused — an
+        admin must not be able to lock the platform out by accident; use the
+        self-service route for that. The refresh-token removals are reported
+        under the sanitizer-safe key ``deleted_sessions``.
+        """
+        if target_user_id == admin_id:
+            raise ApiError(
+                409,
+                ErrorCode.SELF_MODIFICATION_FORBIDDEN,
+                "Admins cannot delete their own account from the console.",
+            )
+
+        target = self._users.find_by_id(target_user_id)
+        if target is None:
+            raise ApiError(404, ErrorCode.NOT_FOUND, "User not found.")
+
+        counts = self._lifecycle.delete_user_data(target_user_id)
+        self._audit.log(
+            AuditAction.USER_DELETED,
+            user_id=admin_id,
+            request=request,
+            target_user_id=str(target_user_id),
+            **{
+                (f"deleted_{name}" if name != "refresh_tokens" else "deleted_sessions"): count
+                for name, count in counts.items()
+            },
+        )
+        return {"deleted": True, "user_id": str(target_user_id), "counts": counts}
 
     # ------------------------------------------------------------------ audit
 

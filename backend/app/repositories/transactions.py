@@ -246,3 +246,14 @@ class TransactionsRepository(BaseRepository):
             if date_to is not None:
                 query["date"]["$lte"] = date_to
         return list(self._collection.find(query).sort("date", -1).limit(limit))
+
+    # -------------------------------------------- account lifecycle (Phase 2)
+
+    def delete_all_for_user(self, user_id: ObjectId) -> int:
+        """Delete EVERY document of the user (account deletion cascade)."""
+        result = self._collection.delete_many({"user_id": user_id})
+        return int(result.deleted_count)
+
+    def export_all_for_user(self, user_id: ObjectId) -> list[dict[str, Any]]:
+        """The user's full documents (data export; no pagination, no limit)."""
+        return list(self._collection.find({"user_id": user_id}).sort("_id", 1))

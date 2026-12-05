@@ -893,3 +893,25 @@ export interface AdminAuditEntry {
   ts: string;
   details: Record<string, unknown>;
 }
+
+/** Section name -> number of exported documents (GET /users/me/export). */
+export type ExportCounts = Record<string, number>;
+
+/**
+ * Full personal-data export (Phase 2). `sections` keeps the exported
+ * collections (ids as strings, ISO dates, amounts as 3-decimal strings);
+ * `raw` is the exact server JSON for the share sheet.
+ */
+export interface MyDataExport {
+  exportedAt: string;
+  counts: ExportCounts;
+  sections: Record<string, unknown[]>;
+  raw: string;
+}
+
+/** Result of the self-service account deletion. */
+export interface AccountDeletionResult {
+  deleted: boolean;
+  userId: string;
+  counts: ExportCounts;
+}

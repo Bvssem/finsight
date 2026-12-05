@@ -79,3 +79,14 @@ class CategoriesRepository(BaseRepository):
             return {}
         documents = self._collection.find({"user_id": user_id, "_id": {"$in": category_ids}})
         return {str(doc["_id"]): doc for doc in documents}
+
+    # -------------------------------------------- account lifecycle (Phase 2)
+
+    def delete_all_for_user(self, user_id: ObjectId) -> int:
+        """Delete EVERY document of the user (account deletion cascade)."""
+        result = self._collection.delete_many({"user_id": user_id})
+        return int(result.deleted_count)
+
+    def export_all_for_user(self, user_id: ObjectId) -> list[dict[str, Any]]:
+        """The user's full documents (data export; no pagination, no limit)."""
+        return list(self._collection.find({"user_id": user_id}).sort("_id", 1))

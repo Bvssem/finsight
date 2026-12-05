@@ -280,3 +280,73 @@ class TestAuditView:
         entries = list(_db()["audit_logs"].find({"action": "admin.role_change"}))
         assert len(entries) == 1
         assert entries[0]["details"]["new_role"] == "admin"
+
+
+# --------------------------------------------------------------------- Phase 2
+
+
+class TestDeleteUser:
+    def test_anonymous_is_401(self, client: FlaskClient) -> None:
+        assert client.delete("/api/v1/admin/users/507f1f77bcf86cd799439011").status_code == 401
+
+    def test_regular_user_is_403(self, client: FlaskClient, auth_headers: dict) -> None:
+        response = client.delete(
+            "/api/v1/admin/users/507f1f77bcf86cd799439011", headers=auth_headers
+        )
+        assert response.status_code == 403
+
+    def test_cannot_delete_self(self, client: FlaskClient, admin_headers: dict) -> None:
+        me = client.get("/api/v1/auth/me", headers=admin_headers).get_json()
+        response = client.delete(f"/api/v1/admin/users/{me['id']}", headers=admin_headers)
+        assert response.status_code == 409
+        assert response.get_json()["error"]["code"] == "self_modification_forbidden"
+        assert client.get("/api/v1/auth/me", headers=admin_headers).status_code == 200
+
+    def test_unknown_user_is_404(self, client: FlaskClient, admin_headers: dict) -> None:
+        response = client.delete(
+            "/api/v1/admin/users/507f1f77bcf86cd799439011", headers=admin_headers
+        )
+        assert response.status_code == 404
+
+    def test_invalid_id_is_422(self, client: FlaskClient, admin_headers: dict) -> None:
+        response = client.delete("/api/v1/admin/users/not-an-object-id", headers=admin_headers)
+        assert response.status_code == 422
+        assert response.get_json()["error"]["code"] == "invalid_id"
+
+    def test_deletes_user_data_and_revokes_sessions(
+        self, client: FlaskClient, admin_headers: dict
+    ) -> None:
+        target_id, target_headers = _second_user(client)
+        # The target owns a transaction and a refresh token.
+        created = client.post(
+            "/api/v1/transactions",
+            json={"type": "expense", "amount": "10.500", "date": "2026-12-04T00:00:00Z"},
+            headers=target_headers,
+        )
+        assert created.status_code == 201
+
+        response = client.delete(f"/api/v1/admin/users/{target_id}", headers=admin_headers)
+        assert response.status_code == 200, response.get_json()
+        body = response.get_json()
+        assert body["deleted"] is True
+        assert body["user_id"] == target_id
+        assert body["counts"]["transactions"] == 1
+        assert body["counts"]["users"] == 1
+
+        # The target's access token no longer resolves to an account.
+        assert client.get("/api/v1/auth/me", headers=target_headers).status_code == 401
+        # The account and its data are gone.
+        with_admin = client.get("/api/v1/admin/users", headers=admin_headers).get_json()
+        assert all(item["id"] != target_id for item in with_admin["items"])
+
+    def test_deletion_is_audited_with_target_and_counts(
+        self, client: FlaskClient, admin_headers: dict
+    ) -> None:
+        target_id, _ = _second_user(client)
+        client.delete(f"/api/v1/admin/users/{target_id}", headers=admin_headers)
+        entries = list(_db()["audit_logs"].find({"action": "admin.user_deleted"}))
+        assert len(entries) == 1
+        details = entries[0]["details"]
+        assert details["target_user_id"] == target_id
+        assert details["deleted_users"] == 1
+        assert "deleted_sessions" in details
