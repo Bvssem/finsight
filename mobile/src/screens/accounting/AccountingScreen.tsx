@@ -55,9 +55,7 @@ export function AccountingScreen() {
   return (
     <Screen scroll style={styles.screen}>
       <Text style={[styles.title, { color: colors.text }]}>{t("accounting.title")}</Text>
-      <Text style={[styles.subtitle, { color: colors.textMuted }]}>
-        {t("accounting.subtitle")}
-      </Text>
+      <Text style={[styles.subtitle, { color: colors.textMuted }]}>{t("accounting.subtitle")}</Text>
 
       <View style={styles.yearRow}>
         <Pressable
@@ -145,9 +143,7 @@ export function AccountingScreen() {
               </Text>
             </View>
             <Text style={[styles.balancedBadge, { color: colors.success }]}>
-              {balanceQuery.data?.balanced
-                ? t("accounting.balanced")
-                : t("accounting.unbalanced")}
+              {balanceQuery.data?.balanced ? t("accounting.balanced") : t("accounting.unbalanced")}
             </Text>
           </View>
 
@@ -167,10 +163,7 @@ export function AccountingScreen() {
               <Text style={[styles.cardMeta, { color: colors.textMuted }]}>
                 {t("accounting.vatCollected").replace("{amount}", formatTnd(quarter.collected))}
                 {" · "}
-                {t("accounting.vatDeductible").replace(
-                  "{amount}",
-                  formatTnd(quarter.deductible),
-                )}
+                {t("accounting.vatDeductible").replace("{amount}", formatTnd(quarter.deductible))}
               </Text>
             </View>
           ))}

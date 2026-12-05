@@ -113,7 +113,10 @@ export function ReportsScreen() {
             </View>
           ) : (
             report.categories.map((line) => (
-              <View key={line.categoryId ?? "none"} style={[styles.lineCard, { backgroundColor: colors.surface }]}>
+              <View
+                key={line.categoryId ?? "none"}
+                style={[styles.lineCard, { backgroundColor: colors.surface }]}
+              >
                 <View style={styles.lineHeader}>
                   <View style={[styles.dot, { backgroundColor: line.color }]} />
                   <Text style={[styles.lineName, { color: colors.text }]} numberOfLines={1}>
@@ -127,12 +130,16 @@ export function ReportsScreen() {
                   <View
                     style={[
                       styles.barFill,
-                      { backgroundColor: line.color, width: `${Math.min(100, Math.round(line.share * 100))}%` },
+                      {
+                        backgroundColor: line.color,
+                        width: `${Math.min(100, Math.round(line.share * 100))}%`,
+                      },
                     ]}
                   />
                 </View>
                 <Text style={[styles.lineMeta, { color: colors.text }]}>
-                  {formatTnd(line.total)} · {t("reports.count").replace("{count}", String(line.count))}
+                  {formatTnd(line.total)} ·{" "}
+                  {t("reports.count").replace("{count}", String(line.count))}
                 </Text>
               </View>
             ))
