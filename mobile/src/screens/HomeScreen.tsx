@@ -211,7 +211,10 @@ export function HomeScreen({ navigation }: { navigation?: HomeNavigationProp }) 
             onPress={() => navigation.navigate("Budgets")}
             accessibilityRole="button"
             accessibilityLabel={t("home.budgetsLink")}
-            style={[styles.quickLink, { backgroundColor: colors.surface, borderColor: colors.border }]}
+            style={[
+              styles.quickLink,
+              { backgroundColor: colors.surface, borderColor: colors.border },
+            ]}
           >
             <Text style={[styles.quickLinkText, { color: colors.text }]}>
               {t("home.budgetsLink")}

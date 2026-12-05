@@ -11,7 +11,12 @@ import { Button } from "../../components/ui/Button";
 import { ErrorBanner } from "../../components/ui/ErrorBanner";
 import { Screen } from "../../components/ui/Screen";
 import { TextField } from "../../components/ui/TextField";
-import { useCreateEntity, useDeleteEntity, useEntities, useUpdateEntity } from "../../hooks/useEntities";
+import {
+  useCreateEntity,
+  useDeleteEntity,
+  useEntities,
+  useUpdateEntity,
+} from "../../hooks/useEntities";
 import { mapApiErrorToFrench } from "../../i18n/errors";
 import { t } from "../../i18n/fr";
 import type { EntitiesNavigationProp } from "../../navigation/types";
@@ -80,9 +85,7 @@ export function EntitiesScreen(_: { navigation: EntitiesNavigationProp }) {
       resetForm();
     } catch {
       setFormError(
-        mapApiErrorToFrench(
-          editingId !== null ? updateMutation.error : createMutation.error,
-        ),
+        mapApiErrorToFrench(editingId !== null ? updateMutation.error : createMutation.error),
       );
     }
   };
@@ -141,18 +144,12 @@ export function EntitiesScreen(_: { navigation: EntitiesNavigationProp }) {
         </View>
         <View style={styles.formActions}>
           <Button
-            title={
-              editingId !== null ? t("entities.submit.edit") : t("entities.submit.create")
-            }
+            title={editingId !== null ? t("entities.submit.edit") : t("entities.submit.create")}
             onPress={() => void submit()}
             loading={createMutation.isPending || updateMutation.isPending}
           />
           {editingId !== null ? (
-            <Button
-              title={t("entities.cancelEdit")}
-              onPress={resetForm}
-              variant="secondary"
-            />
+            <Button title={t("entities.cancelEdit")} onPress={resetForm} variant="secondary" />
           ) : null}
         </View>
         <ErrorBanner message={formError} />
