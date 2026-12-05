@@ -243,6 +243,18 @@ export const fr = {
   "settings.notificationsLink": "Notifications & alertes",
   "settings.branchesLink": "Agences & distributeurs",
   "settings.adminLink": "Console d'administration",
+  "settings.privacySection": "Données & confidentialité",
+  "settings.exportData": "Exporter mes données (JSON)",
+  "settings.exportShare": "Partager l'export",
+  "settings.deleteAccount": "Supprimer mon compte",
+  "settings.deleteAccountWarning":
+    "Action irréversible : toutes vos données (transactions, budgets, reçus, documents) seront définitivement supprimées.",
+  "settings.deletePasswordLabel": "Confirmez avec votre mot de passe",
+  "settings.deleteAccountConfirm": "Oui, supprimer définitivement",
+  "settings.deleteAccountCancel": "Annuler",
+  "settings.deleteAccountDone": "Compte supprimé.",
+  "settings.validation.deletePasswordRequired":
+    "Le mot de passe est requis pour supprimer le compte",
 
   "imports.title": "Imports",
   "imports.subtitle": "Historique des imports et synchronisations",
@@ -473,6 +485,12 @@ export const fr = {
   "admin.demote": "Rétrograder",
   "admin.disable": "Désactiver",
   "admin.enable": "Réactiver",
+  "admin.delete": "Supprimer",
+  "admin.deleteConfirmTitle": "Supprimer cet utilisateur ?",
+  "admin.deleteConfirmWarning":
+    "Toutes ses données seront définitivement supprimées (transactions, budgets, documents).",
+  "admin.deleteConfirmYes": "Supprimer définitivement",
+  "admin.deleteConfirmNo": "Annuler",
   "admin.selfNote": "Vous ne pouvez pas modifier votre propre compte.",
   "admin.auditEmpty": "Aucune entrée d'audit.",
 } as const;
