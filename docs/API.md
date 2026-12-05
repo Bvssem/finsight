@@ -27,6 +27,8 @@ Swagger UI (développement uniquement) : `http://localhost:8000/apidocs`.
 | --- | --- | --- |
 | PATCH | `/users/me` | Renommer. |
 | PUT | `/users/me/password` | Changer le mot de passe (rotation + révocation des autres sessions). |
+| GET | `/users/me/export` | **Phase 2** — Export JSON complet des données (profil + 13 sections, montants 3 décimales, ids en chaînes, dates ISO-8601 ; métadonnées GridFS sans les binaires). Audité `data.export`. |
+| POST | `/users/me/delete` | **Phase 2** — Suppression définitive du compte (corps `{current_password}`, 403 `current_password_invalid` si faux). Cascade sur toutes les collections utilisateur + fichiers GridFS + sessions ; le journal d'audit est conservé (id seul, sans e-mail) ; l'e-mail redevient disponible. Audité `data.deletion`. |
 | GET/POST/PATCH/DELETE | `/entities` | Entités personnel/professionnel. |
 | GET/POST/PATCH/DELETE | `/accounts` | Comptes (cash/bank/card/savings), archivage. |
 | GET/POST/PATCH/DELETE | `/categories` | Catégories income/expense (couleur, unicité par type). |
@@ -129,6 +131,7 @@ Alertes produites par le serveur : franchissement du seuil (warning) puis de la 
 | GET | `/admin/users?q=&page=` | Utilisateurs + nombre de transactions (recherche email/nom échappée). |
 | POST | `/admin/users/<id>/role` | Promouvoir/rétrograder (jamais soi-même → 409 `self_modification_forbidden`). |
 | POST | `/admin/users/<id>/disable` · `/enable` | Désactiver (révoque toutes les sessions) / réactiver. |
+| DELETE | `/admin/users/<id>` | **Phase 2** — Suppression définitive d'un utilisateur et de toutes ses données (jamais soi-même → 409 ; 404 si inconnu). Même cascade que l'auto-suppression ; compteurs par collection dans la réponse. Audité `admin.user_deleted` avec `target_user_id`. |
 | GET | `/admin/audit?action=&user_id=&page=` | Journal d'audit paginé (lecture seule). |
 
 Bootstrap du premier admin : opération base de données unique, `db.users.updateOne({email: "…"}, {$set: {role: "admin"}})` — volontairement aucune endpoint « premier admin ».

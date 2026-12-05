@@ -26,8 +26,9 @@ from app.core.tokens import build_refresh_record, issue_token_pair
 from app.repositories.refresh_tokens import RefreshTokensRepository
 from app.repositories.users import UsersRepository
 from app.schemas.auth import user_public
-from app.schemas.users import PasswordChange, UserUpdate
+from app.schemas.users import AccountDeletion, PasswordChange, UserUpdate
 from app.services.audit_service import AuditService
+from app.services.lifecycle_service import AccountLifecycleService
 
 
 class UsersService:
@@ -38,10 +39,12 @@ class UsersService:
         users: UsersRepository,
         refresh_tokens: RefreshTokensRepository,
         audit: AuditService,
+        lifecycle: AccountLifecycleService,
     ) -> None:
         self._users = users
         self._refresh_tokens = refresh_tokens
         self._audit = audit
+        self._lifecycle = lifecycle
 
     # ------------------------------------------------------------------ profile
 
@@ -113,3 +116,58 @@ class UsersService:
             sessions_revoked=revoked,
         )
         return {"user": user_public(updated), **pair}
+
+    # ------------------------------------------------------------- data export
+
+    def export_data(self, *, user_id: ObjectId, request: Request) -> dict[str, Any]:
+        """The user's complete data (see AccountLifecycleService)."""
+        export = self._lifecycle.export_user_data(user_id)
+        if not export:
+            raise ApiError(401, ErrorCode.INVALID_TOKEN, "Invalid or revoked refresh token.")
+        self._audit.log(
+            AuditAction.DATA_EXPORT,
+            user_id=user_id,
+            request=request,
+            exported_sections=len(export["counts"]),
+            exported_documents=sum(export["counts"].values()),
+        )
+        return export
+
+    # --------------------------------------------------------- account deletion
+
+    def delete_account(
+        self, *, user_id: ObjectId, data: AccountDeletion, request: Request
+    ) -> dict[str, Any]:
+        """Permanently delete the account and every owned document.
+
+        The current password must be presented (same rule as the password
+        change): a stolen access token must never be enough to destroy the
+        account. The audit entry is written AFTER the cascade — audit_logs
+        are kept, so the deletion itself remains provable (the entry carries
+        the user id; the email is deliberately not retained).
+        """
+        user = self._users.find_by_id(user_id)
+        if user is None:
+            raise ApiError(401, ErrorCode.INVALID_TOKEN, "Invalid or revoked refresh token.")
+
+        if not verify_password(user["password_hash"], data.current_password):
+            raise ApiError(
+                403,
+                ErrorCode.CURRENT_PASSWORD_INVALID,
+                "The current password is incorrect.",
+            )
+
+        counts = self._lifecycle.delete_user_data(user_id)
+        self._audit.log(
+            AuditAction.DATA_DELETION,
+            user_id=user_id,
+            request=request,
+            # Key names avoid the audit sanitizer's sensitive markers
+            # ("token", "password"): refresh-token removals are logged as
+            # "sessions" so the counts survive sanitization.
+            **{
+                (f"deleted_{name}" if name != "refresh_tokens" else "deleted_sessions"): count
+                for name, count in counts.items()
+            },
+        )
+        return {"deleted": True, "user_id": str(user_id), "counts": counts}
