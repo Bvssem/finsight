@@ -262,6 +262,18 @@ export const fr = {
   "imports.status.failed": "Échoué",
   "imports.status.rolled_back": "Annulé",
   "imports.counts": "{rows} ligne(s) · {imported} importée(s) · {skipped} ignorée(s)",
+  "imports.countsDuplicates": "{duplicates} doublon(s)",
+  "imports.skipDuplicatesLabel": "Ignorer les doublons",
+  "imports.skipDuplicatesHint":
+    "Une ligne identique (même compte, date, type, montant et catégorie) à une ligne du fichier ou à une transaction existante est ignorée.",
+  "imports.duplicatesSkipped": "{count} doublon(s) ignoré(s).",
+  "imports.duplicatesImported": "{count} doublon(s) importé(s).",
+  "imports.analyze": "Analyser",
+  "imports.analysisSummary":
+    "Analyse : {rows} ligne(s) · {valid} valide(s) · {duplicates} doublon(s) · {fresh} nouvelle(s).",
+  "imports.analysisInvalidTitle": "Lignes invalides :",
+  "imports.duplicateInFile": "L{row} · doublon dans le fichier · {amount} TND",
+  "imports.duplicateExisting": "L{row} · doublon déjà existant · {amount} TND",
   "imports.rollback": "Annuler l'import",
   "imports.rollbackDone": "Import annulé : transactions supprimées.",
   "imports.rowErrorsTitle": "Lignes invalides (rien n'a été importé) :",
