@@ -3,6 +3,37 @@
 All notable changes to FinSight. The project is versioned by sprint/phase (no
 semver releases): each entry maps to a pull request on `main`.
 
+## [Phase 1] — 2026-12-06 — Import duplicate detection
+
+### Added
+- Duplicate detection for file imports: a row repeating the key
+  (account, date, type, exact TND amount, category) of an earlier row of
+  the same file or of an existing transaction of the same user is flagged
+  as a duplicate (the note is deliberately not part of the key).
+- `skip_duplicates` parameter on `POST /imports` (multipart form field and
+  JSON body, default **true**): duplicates are skipped and counted in
+  `counts.duplicates` (and `counts.skipped`); with `false` everything is
+  imported, duplicates included.
+- `POST /imports/analyze` dry-run endpoint: validates rows and reports
+  duplicates with their reason (`in_file` / `existing`) without importing
+  or persisting anything; audited as `import.analyze`.
+- Mobile ImportsScreen (French UI): "Ignorer les doublons" switch (default
+  on), duplicate counts in the import banner and history cards, and an
+  "Analyser" button showing the dry-run report.
+
+### Security
+- Duplicate lookups are scoped by `user_id` (IDOR: another user's identical
+  transaction is never a duplicate); amounts compared as exact Decimal128
+  values (3 decimals); audit log records `skip_duplicates` and the
+  duplicate count on every import.
+
+### Tests
+- Backend: 16 new tests (in-file vs existing duplicates, key precision,
+  IDOR isolation, account scoping, rollback interplay, dry-run analysis,
+  audit trail) — 469 passed, 96% coverage.
+- Mobile: ImportsScreen tests extended (switch, duplicate banners, dry-run
+  analysis) — 128 passed across 19 suites, 3 consecutive green runs.
+
 ## [Phase 0] — 2026-12-05 — Housekeeping
 
 ### Merged
