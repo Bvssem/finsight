@@ -1,6 +1,7 @@
 /** TanStack Query hooks for the admin console (Sprint 8). */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  deleteAdminUser,
   fetchAdminAudit,
   fetchAdminStats,
   fetchAdminUsers,
@@ -57,6 +58,17 @@ export function useSetAdminUserActive() {
   return useMutation({
     mutationFn: ({ userId, isActive }: { userId: string; isActive: boolean }) =>
       setAdminUserActive(userId, isActive),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["admin"] });
+    },
+  });
+}
+
+/** Permanently deletes another user and their data (Phase 2; never self). */
+export function useDeleteAdminUser() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (userId: string) => deleteAdminUser(userId),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["admin"] });
     },

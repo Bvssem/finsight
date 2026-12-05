@@ -28,3 +28,13 @@ class PasswordChange(BaseModel):
 
     current_password: str = Field(min_length=1, max_length=128)
     new_password: str = Field(min_length=12, max_length=128)
+
+
+class AccountDeletion(BaseModel):
+    """Payload for POST /users/me/delete — the current password is required.
+
+    A live access token alone must never be enough to destroy an account
+    (token theft window); the password re-check mirrors the password change.
+    """
+
+    current_password: str = Field(min_length=1, max_length=128)

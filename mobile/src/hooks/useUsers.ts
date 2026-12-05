@@ -1,7 +1,13 @@
 /** TanStack Query hooks for the authenticated user's own profile. */
 import { useMutation } from "@tanstack/react-query";
-import { changePassword, updateProfile, type PasswordChangeResult } from "../api/users";
 import { useAuthStore } from "../stores/authStore";
+import {
+  changePassword,
+  deleteMyAccount,
+  exportMyData,
+  updateProfile,
+  type PasswordChangeResult,
+} from "../api/users";
 
 /** Updates the full name and mirrors it into the auth store. */
 export function useUpdateProfile() {
@@ -25,9 +31,31 @@ export function useChangePassword() {
     onSuccess: (result: PasswordChangeResult) => {
       void useAuthStore.getState().setSession(result.user, {
         accessToken: result.accessToken,
-        refreshToken: result.refreshToken,
-        expiresInSeconds: 900,
+        refreshToken: result.refreshToken,\n        expiresInSeconds: 900,
       });
+    },
+  });
+}
+
+/**
+ * Exports the user's complete data (Phase 2). The screen renders the
+ * per-section counts and offers the raw JSON through the system share
+ * sheet; the server audit-logs every export.
+ */
+export function useExportMyData() {
+  return useMutation({ mutationFn: () => exportMyData() });
+}
+
+/**
+ * Permanently deletes the account (Phase 2). On success every server-side
+ * session is already destroyed, so the local session is cleared WITHOUT
+ * any logout call — the tokens no longer exist on the server.
+ */
+export function useDeleteMyAccount() {
+  return useMutation({
+    mutationFn: (currentPassword: string) => deleteMyAccount(currentPassword),
+    onSuccess: async () => {
+      await useAuthStore.getState().clearSession();
     },
   });
 }
