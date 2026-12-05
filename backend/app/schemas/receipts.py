@@ -1,4 +1,4 @@
-"""Receipt OCR schemas: scan results, suggested matches, attach requests."""
+"""Receipt OCR schemas: scan results, suggested matches, attach/draft."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from app.schemas.categories import _validate_object_id
 from app.schemas.documents import DocumentPublic, document_public
-from app.schemas.transactions import TransactionPublic, transaction_public
+from app.schemas.transactions import Amount, TransactionPublic, transaction_public
 
 
 class ReceiptScanPublic(BaseModel):
@@ -20,6 +20,10 @@ class ReceiptScanPublic(BaseModel):
     merchant: str | None = None
     date: datetime | None = None
     amount: str | None = None
+    vat: str | None = None
+    vat_rate: int | None = None
+    confidence: int = 0
+    ocr_confidence: int | None = None
     text: str
     scanned_at: datetime
     matches: list[TransactionPublic] = []
@@ -38,6 +42,47 @@ class AttachRequest(BaseModel):
         return value
 
 
+class DraftConfirmRequest(BaseModel):
+    """Optional overrides for POST /receipts/<id>/draft/confirm.
+
+    Every field is optional: omitted fields fall back to the frozen draft
+    values. Amounts follow the strict TND rules (3 decimals); category and
+    account ownership/kind is validated by the transaction creation path.
+    """
+
+    amount: Amount | None = None
+    date: datetime | None = None
+    note: str | None = Field(default=None, max_length=500)
+    category_id: str | None = None
+    account_id: str | None = None
+
+    @field_validator("category_id")
+    @classmethod
+    def _valid_category_id(cls, value: str | None) -> str | None:
+        if value in (None, ""):
+            return None
+        if not _validate_object_id(value):
+            raise ValueError("must be a valid id")
+        return value
+
+    @field_validator("account_id")
+    @classmethod
+    def _valid_account_id(cls, value: str | None) -> str | None:
+        if value in (None, ""):
+            return None
+        if not _validate_object_id(value):
+            raise ValueError("must be a valid id")
+        return value
+
+    @field_validator("note")
+    @classmethod
+    def _clean_note(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        return cleaned or None
+
+
 def receipt_scan_public(
     document: dict[str, Any],
     scan: dict[str, Any],
@@ -51,6 +96,10 @@ def receipt_scan_public(
         merchant=scan.get("merchant"),
         date=scan.get("date"),
         amount=scan.get("amount"),
+        vat=scan.get("vat"),
+        vat_rate=scan.get("vat_rate"),
+        confidence=scan.get("confidence", 0),
+        ocr_confidence=scan.get("ocr_confidence"),
         text=scan.get("text", ""),
         scanned_at=scan["scanned_at"],
         matches=[

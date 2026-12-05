@@ -8,7 +8,7 @@ storage layer has no unscoped accessor (IDOR protection by construction).
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -55,6 +55,46 @@ class DocumentPublic(BaseModel):
     sha256: str
     transaction_id: str | None = None
     uploaded_at: datetime
+    draft: DraftPublic | None = None
+
+
+class DraftPublic(BaseModel):
+    """Pending (or confirmed) receipt draft stored on a document (Phase 3).
+
+    A draft freezes the parsed scan fields on the receipt document itself —
+    it is NOT a transaction: statistics, budgets and ML never see it until
+    the user confirms, at which point ``transaction_id`` is set.
+    """
+
+    status: Literal["pending", "confirmed"]
+    amount: str
+    date: datetime | None = None
+    note: str | None = None
+    created_at: datetime
+    transaction_id: str | None = None
+    confirmed_at: datetime | None = None
+
+
+def _draft_model(file_document: dict[str, Any]) -> DraftPublic | None:
+    """``metadata.draft`` as a model (None when the document has no draft)."""
+    draft = (file_document.get("metadata") or {}).get("draft")
+    if not draft:
+        return None
+    return DraftPublic(
+        status=draft["status"],
+        amount=draft["amount"],
+        date=draft.get("date"),
+        note=draft.get("note"),
+        created_at=draft["created_at"],
+        transaction_id=str(draft["transaction_id"]) if draft.get("transaction_id") else None,
+        confirmed_at=draft.get("confirmed_at"),
+    )
+
+
+def draft_public(file_document: dict[str, Any]) -> dict[str, Any] | None:
+    """Serialize ``metadata.draft`` (None when the document has no draft)."""
+    model = _draft_model(file_document)
+    return model.model_dump(mode="json") if model is not None else None
 
 
 def document_public(file_document: dict[str, Any]) -> dict[str, Any]:
@@ -68,4 +108,5 @@ def document_public(file_document: dict[str, Any]) -> dict[str, Any]:
         sha256=metadata.get("sha256", ""),
         transaction_id=str(metadata["transaction_id"]) if metadata.get("transaction_id") else None,
         uploaded_at=file_document["uploadDate"],
+        draft=_draft_model(file_document),
     ).model_dump(mode="json")
