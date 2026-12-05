@@ -1,6 +1,28 @@
 /** Document API calls: GridFS archive (receipts) via base64 JSON uploads. */
 import { apiDelete, apiGet, apiPost } from "./client";
-import type { DocumentItem } from "./types";
+import type { DocumentItem, ReceiptDraft } from "./types";
+
+export interface ApiReceiptDraftDto {
+  status: "pending" | "confirmed";
+  amount: string;
+  date: string | null;
+  note: string | null;
+  created_at: string;
+  transaction_id: string | null;
+  confirmed_at?: string | null;
+}
+
+export function toReceiptDraft(dto: ApiReceiptDraftDto): ReceiptDraft {
+  return {
+    status: dto.status,
+    amount: dto.amount,
+    date: dto.date,
+    note: dto.note,
+    createdAt: dto.created_at,
+    transactionId: dto.transaction_id,
+    confirmedAt: dto.confirmed_at ?? null,
+  };
+}
 
 export interface ApiDocumentDto {
   id: string;
@@ -10,6 +32,7 @@ export interface ApiDocumentDto {
   sha256: string;
   transaction_id: string | null;
   uploaded_at: string;
+  draft: ApiReceiptDraftDto | null;
 }
 
 export function toDocumentItem(dto: ApiDocumentDto): DocumentItem {
@@ -21,6 +44,7 @@ export function toDocumentItem(dto: ApiDocumentDto): DocumentItem {
     sha256: dto.sha256,
     transactionId: dto.transaction_id,
     uploadedAt: dto.uploaded_at,
+    draft: dto.draft !== null ? toReceiptDraft(dto.draft) : null,
   };
 }
 
