@@ -608,9 +608,25 @@ export interface DocumentItem {
   sha256: string;
   transactionId: string | null;
   uploadedAt: string;
+  draft: ReceiptDraft | null;
 }
 
 // --- Receipt OCR (Sprint 6) ----------------------------------------------
+
+/**
+ * Pending (or confirmed) receipt draft (Phase 3). A draft freezes the parsed
+ * scan fields on the receipt document itself — it is NOT a transaction until
+ * the user confirms it, at which point transactionId is set.
+ */
+export interface ReceiptDraft {
+  status: "pending" | "confirmed";
+  amount: string;
+  date: string | null;
+  note: string | null;
+  createdAt: string;
+  transactionId: string | null;
+  confirmedAt?: string | null;
+}
 
 export interface ReceiptScan {
   document: DocumentItem;
@@ -618,6 +634,14 @@ export interface ReceiptScan {
   merchant: string | null;
   date: string | null;
   amount: string | null;
+  /** VAT (TVA) amount extracted from the receipt, 3-decimal TND string. */
+  vat: string | null;
+  /** Integer VAT rate (7 / 13 / 19 %) when the receipt printed one. */
+  vatRate: number | null;
+  /** Overall scan confidence 0-100 (field extraction blended with OCR). */
+  confidence: number;
+  /** Tesseract mean word confidence 0-100 (null when unavailable). */
+  ocrConfidence: number | null;
   text: string;
   scannedAt: string;
   matches: Transaction[];

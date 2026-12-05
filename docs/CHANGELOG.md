@@ -3,6 +3,77 @@
 All notable changes to FinSight. The project is versioned by sprint/phase (no
 semver releases): each entry maps to a pull request on `main`.
 
+## [Phase 3] — 2026-12-06 — OCR improvements: VAT extraction, confidence scores, pending drafts
+
+### Added
+- OCR word confidence: the engine runs a single Tesseract `image_to_data`
+  pass and reports the mean per-word confidence (0-100) with the raw text
+  (`ocr_confidence` on the scan; `null` when no word was recognized).
+- VAT (TVA) extraction from receipt scans, exposed as `vat` (TND string,
+  exactly 3 decimals) and `vat_rate` on the scan result. Heuristics: an
+  explicit `TOTAL TVA` line wins; otherwise per-rate lines ("TVA 19% 0.640")
+  are summed over distinct rates (a single line keeps its rate); zero /
+  negative values and anything ≥ the grand total are rejected; "TVA
+  incluse" lines are read as the grand total, never the tax; rate markers
+  are stripped so a bare "19" is never mistaken for a money token.
+- Per-field extraction scores (amount .35 / date .25 / merchant .25 / vat
+  .15, scored by extraction method) blended 50/50 with the OCR word
+  confidence into one 0-100 `confidence` on every scan; without OCR data it
+  degrades to the field score alone.
+- Pending receipt drafts — a two-step, reviewable scan-to-transaction flow:
+  - `POST /receipts/<id>/draft` freezes the latest scan (amount, date,
+    merchant as note) on the document metadata. A draft is **not** a
+    transaction: statistics, budgets and ML never see it. 409s:
+    `receipt_draft_no_scan`, `receipt_draft_no_amount`,
+    `receipt_draft_exists`, `document_already_linked`.
+  - `POST /receipts/<id>/draft/confirm` creates the expense transaction
+    through the regular transaction creation path (category kind, account
+    ownership, TND amount rules) with optional body overrides
+    (amount/date/note/category_id/account_id; a date is required — 422 —
+    when neither the scan nor the body has one) and links the receipt in
+    one repository update guarded on the pending state, so a double
+    submission cannot create two transactions.
+  - `POST /receipts/<id>/draft/discard` drops the pending draft; the stored
+    scan stays.
+  - `DocumentPublic` gains a `draft` object (`status`, `amount`, `date`,
+    `note`, `created_at`, `transaction_id`/`confirmed_at` once confirmed).
+- Audit trail: `receipt.draft.create`, `receipt.draft.confirm`,
+  `receipt.draft.discard` actions; confirmation also logs the classic
+  `document.attach`.
+- Mobile (French UI): scan results show the TVA line (with the printed
+  rate when there is one) and a "Confiance : X %" indicator; a pending
+  draft renders as a card with Confirmer / Abandonner, an optional date
+  input when the scan could not read the receipt date, and French error
+  strings for the five draft error codes.
+- 34 backend tests (VAT parsing heuristics incl. French thousands
+  separators and inclusive-VAT lines, confidence blending, draft lifecycle,
+  overrides, double-confirm, IDOR isolation, audit entries, error codes)
+  and 6 mobile tests (scan display with TVA/confidence, draft
+  create/confirm/discard, date requirement, French error mapping).
+
+### Security
+- Every draft endpoint is user-scoped like all document accessors (IDOR →
+  404, tested); confirm and discard are guarded atomically on the pending
+  state inside the repository, so races cannot double-create or double-link.
+- Draft confirmation reuses the regular transaction validation — no
+  parallel, weaker path exists.
+
+### Fixed
+- Literal `\n` artifact and Prettier drift in
+  `mobile/src/__tests__/ReceiptsScreen.test.tsx` introduced while the
+  branch was being pushed (rendering/formatting only; the suite passed
+  before and after the fix).
+
+### Known limitations (honest)
+- The scan `confidence` is a heuristic blend (extraction-method weights ×
+  OCR word confidence), not a calibrated probability.
+- When a receipt prints several distinct VAT rates, only the summed amount
+  is kept — the rate is reported as unknown.
+- If a confirm loses the pending-state race after its transaction was
+  created, the client gets 409 `receipt_draft_not_found` and that
+  transaction stays unlinked (visible in the list; the receipt can be
+  re-drafted). The window is one repository round-trip.
+
 ## [Phase 2] — 2026-12-06 — Account deletion, data export, admin user deletion
 
 ### Added

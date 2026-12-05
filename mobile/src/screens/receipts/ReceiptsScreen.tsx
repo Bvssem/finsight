@@ -1,14 +1,29 @@
 /**
- * Receipts screen (French UI): photo upload, OCR scan, parsed fields and
- * suggested transaction matches with one-tap linking.
+ * Receipts screen (French UI): photo upload, OCR scan (with TVA and
+ * confidence), parsed fields, suggested transaction matches with one-tap
+ * linking, and pending drafts that confirm into a transaction (Phase 3).
  */
 import { useState } from "react";
-import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from "react-native";
+import {
+  ActivityIndicator,
+  FlatList,
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
 import * as ImagePicker from "expo-image-picker";
 import { Button } from "../../components/ui/Button";
 import { ErrorBanner } from "../../components/ui/ErrorBanner";
 import { Screen } from "../../components/ui/Screen";
-import { useAttachReceipt, useScanReceipt } from "../../hooks/useReceipts";
+import {
+  useAttachReceipt,
+  useConfirmDraft,
+  useCreateDraft,
+  useDiscardDraft,
+  useScanReceipt,
+} from "../../hooks/useReceipts";
 import { useDeleteDocument, useDocuments, useUploadDocument } from "../../hooks/useDocuments";
 import { mapApiErrorToFrench } from "../../i18n/errors";
 import { t, type FrKey } from "../../i18n/fr";
@@ -34,11 +49,16 @@ export function ReceiptsScreen() {
   const scanMutation = useScanReceipt();
   const attachMutation = useAttachReceipt();
   const deleteMutation = useDeleteDocument();
+  const createDraftMutation = useCreateDraft();
+  const confirmDraftMutation = useConfirmDraft();
+  const discardDraftMutation = useDiscardDraft();
 
   /** Latest scan per document id (the document list stays the source of truth for links). */
   const [scans, setScans] = useState<Record<string, ReceiptScan>>({});
   const [actionError, setActionError] = useState<string | null>(null);
   const [linkDone, setLinkDone] = useState<string | null>(null);
+  /** Typed dates for drafts whose scan could not read the receipt date. */
+  const [draftDates, setDraftDates] = useState<Record<string, string>>({});
 
   const addReceipt = async () => {
     setActionError(null);
@@ -64,8 +84,8 @@ export function ReceiptsScreen() {
         const scanResult = await scanMutation.mutateAsync(document.id);
         setScans((current) => ({ ...current, [document.id]: scanResult }));
       }
-    } catch {
-      setActionError(mapApiErrorToFrench(uploadMutation.error ?? scanMutation.error));
+    } catch (error) {
+      setActionError(mapApiErrorToFrench(error));
     }
   };
 
@@ -74,8 +94,8 @@ export function ReceiptsScreen() {
     try {
       const result = await scanMutation.mutateAsync(documentId);
       setScans((current) => ({ ...current, [documentId]: result }));
-    } catch {
-      setActionError(mapApiErrorToFrench(scanMutation.error));
+    } catch (error) {
+      setActionError(mapApiErrorToFrench(error));
     }
   };
 
@@ -90,17 +110,128 @@ export function ReceiptsScreen() {
         delete next[documentId];
         return next;
       });
-    } catch {
-      setActionError(mapApiErrorToFrench(attachMutation.error));
+    } catch (error) {
+      setActionError(mapApiErrorToFrench(error));
+    }
+  };
+
+  const createDraft = async (documentId: string) => {
+    setActionError(null);
+    setLinkDone(null);
+    try {
+      await createDraftMutation.mutateAsync(documentId);
+    } catch (error) {
+      setActionError(mapApiErrorToFrench(error));
+    }
+  };
+
+  const confirmDraft = async (document: DocumentItem) => {
+    const draft = document.draft;
+    if (draft === null) return;
+    setActionError(null);
+    setLinkDone(null);
+    const payload: { date?: string } = {};
+    if (draft.date === null) {
+      const typed = (draftDates[document.id] ?? "").trim();
+      if (typed === "") {
+        setActionError(t("receipts.draftDateRequired"));
+        return;
+      }
+      payload.date = typed;
+    }
+    try {
+      await confirmDraftMutation.mutateAsync({ documentId: document.id, payload });
+      setLinkDone(t("receipts.draftConfirmed"));
+      setScans((current) => {
+        const next = { ...current };
+        delete next[document.id];
+        return next;
+      });
+    } catch (error) {
+      setActionError(mapApiErrorToFrench(error));
+    }
+  };
+
+  const discardDraft = async (documentId: string) => {
+    setActionError(null);
+    setLinkDone(null);
+    try {
+      await discardDraftMutation.mutateAsync(documentId);
+      setLinkDone(t("receipts.draftDiscarded"));
+    } catch (error) {
+      setActionError(mapApiErrorToFrench(error));
     }
   };
 
   const statusColor = (status: ReceiptScan["status"]) =>
     status === "parsed" ? colors.success : status === "partial" ? colors.warning : colors.danger;
 
+  const renderDraftCard = (document: DocumentItem) => {
+    const draft = document.draft;
+    if (draft === null || draft.status !== "pending") return null;
+    return (
+      <View style={styles.scanCard}>
+        <Text style={[styles.scanSection, { color: colors.primary }]}>
+          {t("receipts.draftSection")}
+        </Text>
+        <Text style={[styles.scanField, { color: colors.text }]}>
+          {formatTnd(draft.amount)}
+          {draft.date !== null ? ` · ${formatDateFr(draft.date)}` : ""}
+        </Text>
+        {draft.note !== null ? (
+          <Text style={[styles.scanMeta, { color: colors.textMuted }]}>{draft.note}</Text>
+        ) : null}
+        {draft.date === null ? (
+          <TextInput
+            style={[styles.dateInput, { color: colors.text, borderColor: colors.primary }]}
+            value={draftDates[document.id] ?? ""}
+            onChangeText={(text) =>
+              setDraftDates((current) => ({ ...current, [document.id]: text }))
+            }
+            placeholder={t("receipts.draftDateHint")}
+            placeholderTextColor={colors.textMuted}
+            accessibilityLabel={t("receipts.draftDateHint")}
+            autoCapitalize="none"
+          />
+        ) : null}
+        <View style={styles.draftActions}>
+          <Button
+            title={
+              confirmDraftMutation.isPending &&
+              confirmDraftMutation.variables?.documentId === document.id
+                ? t("receipts.draftConfirmPending")
+                : t("receipts.draftConfirm")
+            }
+            onPress={() => void confirmDraft(document)}
+            loading={
+              confirmDraftMutation.isPending &&
+              confirmDraftMutation.variables?.documentId === document.id
+            }
+          />
+          <Button
+            title={
+              discardDraftMutation.isPending && discardDraftMutation.variables === document.id
+                ? t("receipts.draftDiscardPending")
+                : t("receipts.draftDiscard")
+            }
+            onPress={() => void discardDraft(document.id)}
+            loading={
+              discardDraftMutation.isPending && discardDraftMutation.variables === document.id
+            }
+            variant="secondary"
+          />
+        </View>
+      </View>
+    );
+  };
+
   const renderScanCard = (document: DocumentItem) => {
     const scanResult = scans[document.id];
     if (scanResult === undefined) return null;
+    const canDraft =
+      scanResult.amount !== null &&
+      document.transactionId === null &&
+      document.draft?.status !== "pending";
     return (
       <View style={styles.scanCard}>
         <View style={styles.scanHeader}>
@@ -119,6 +250,18 @@ export function ReceiptsScreen() {
         <Text style={[styles.scanField, { color: colors.text }]}>
           {scanResult.amount !== null ? formatTnd(scanResult.amount) : t("receipts.noAmount")}
           {scanResult.date !== null ? ` · ${formatDateFr(scanResult.date)}` : ""}
+        </Text>
+        {scanResult.vat !== null ? (
+          <Text style={[styles.scanMeta, { color: colors.textMuted }]}>
+            {scanResult.vatRate !== null
+              ? t("receipts.vatWithRate")
+                  .replace("{rate}", String(scanResult.vatRate))
+                  .replace("{amount}", formatTnd(scanResult.vat))
+              : t("receipts.vat").replace("{amount}", formatTnd(scanResult.vat))}
+          </Text>
+        ) : null}
+        <Text style={[styles.scanMeta, { color: colors.textMuted }]}>
+          {t("receipts.confidence").replace("{value}", String(scanResult.confidence))}
         </Text>
 
         <Text style={[styles.scanSection, { color: colors.primary }]}>
@@ -150,6 +293,14 @@ export function ReceiptsScreen() {
             </View>
           ))
         )}
+        {canDraft ? (
+          <Button
+            title={t("receipts.createDraft")}
+            onPress={() => void createDraft(document.id)}
+            loading={createDraftMutation.isPending && createDraftMutation.variables === document.id}
+            variant="secondary"
+          />
+        ) : null}
       </View>
     );
   };
@@ -227,6 +378,7 @@ export function ReceiptsScreen() {
               <Text style={[styles.cardMeta, { color: colors.textMuted }]}>
                 {item.contentType} · {formatDateFr(item.uploadedAt)}
               </Text>
+              {renderDraftCard(item)}
               {renderScanCard(item)}
               <Button
                 title={t("common.delete")}
@@ -277,4 +429,12 @@ const styles = StyleSheet.create({
   matchRow: { flexDirection: "row", alignItems: "center", gap: 8 },
   matchInfo: { flex: 1, gap: 2 },
   matchTitle: { fontSize: 14, fontWeight: "600" },
+  dateInput: {
+    borderWidth: 1,
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    fontSize: 14,
+  },
+  draftActions: { flexDirection: "row", gap: 8, marginTop: 4 },
 });

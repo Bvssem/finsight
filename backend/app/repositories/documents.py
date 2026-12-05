@@ -14,6 +14,7 @@ import gridfs
 from bson import ObjectId
 from pymongo.database import Database
 
+from app.core.tokens import utcnow
 from app.repositories.base import BaseRepository
 
 
@@ -106,6 +107,56 @@ class DocumentsRepository(BaseRepository):
         return self._collection.find_one_and_update(
             {"_id": document_id, "metadata.user_id": user_id},
             {"$set": {"metadata.transaction_id": transaction_id}},
+            return_document=True,
+        )
+
+    # ------------------------------------------------ drafts (Phase 3)
+
+    def set_draft(
+        self, document_id: ObjectId, user_id: ObjectId, draft: dict[str, Any]
+    ) -> dict[str, Any] | None:
+        """Store a pending draft in the document metadata."""
+        return self._collection.find_one_and_update(
+            {"_id": document_id, "metadata.user_id": user_id},
+            {"$set": {"metadata.draft": draft}},
+            return_document=True,
+        )
+
+    def confirm_draft(
+        self, document_id: ObjectId, user_id: ObjectId, transaction_id: ObjectId
+    ) -> dict[str, Any] | None:
+        """Flip a PENDING draft to confirmed and link its transaction.
+
+        The update is guarded on ``metadata.draft.status == "pending"`` so a
+        double submission (or a discard racing a confirm) can never link a
+        second transaction: the loser sees ``None``.
+        """
+        return self._collection.find_one_and_update(
+            {
+                "_id": document_id,
+                "metadata.user_id": user_id,
+                "metadata.draft.status": "pending",
+            },
+            {
+                "$set": {
+                    "metadata.transaction_id": transaction_id,
+                    "metadata.draft.status": "confirmed",
+                    "metadata.draft.transaction_id": transaction_id,
+                    "metadata.draft.confirmed_at": utcnow(),
+                }
+            },
+            return_document=True,
+        )
+
+    def unset_draft(self, document_id: ObjectId, user_id: ObjectId) -> dict[str, Any] | None:
+        """Remove the PENDING draft (guarded the same way as confirm)."""
+        return self._collection.find_one_and_update(
+            {
+                "_id": document_id,
+                "metadata.user_id": user_id,
+                "metadata.draft.status": "pending",
+            },
+            {"$unset": {"metadata.draft": ""}},
             return_document=True,
         )
 

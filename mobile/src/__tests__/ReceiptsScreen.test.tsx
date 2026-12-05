@@ -1,10 +1,17 @@
-/** ReceiptsScreen tests: list, scan result with matches, attach, upload flow. */
+/** ReceiptsScreen tests: list, scan (TVA + confidence), attach, drafts. */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, userEvent, waitFor } from "@testing-library/react-native";
 import * as ImagePicker from "expo-image-picker";
+import { ApiRequestError } from "../api/client";
 import { fetchDocuments, uploadDocument } from "../api/documents";
-import { attachReceipt, scanReceipt } from "../api/receipts";
-import type { DocumentItem, ReceiptScan, Transaction } from "../api/types";
+import {
+  attachReceipt,
+  confirmDraft,
+  createDraft,
+  discardDraft,
+  scanReceipt,
+} from "../api/receipts";
+import type { DocumentItem, ReceiptDraft, ReceiptScan, Transaction } from "../api/types";
 import { ReceiptsScreen } from "../screens/receipts/ReceiptsScreen";
 import { ThemeProvider } from "../theme/ThemeProvider";
 
@@ -22,6 +29,9 @@ jest.mock("../api/receipts", () => ({
   scanReceipt: jest.fn(),
   fetchLastScan: jest.fn(),
   attachReceipt: jest.fn(),
+  createDraft: jest.fn(),
+  confirmDraft: jest.fn(),
+  discardDraft: jest.fn(),
 }));
 
 const mockedPick = jest.mocked(ImagePicker.launchImageLibraryAsync);
@@ -29,6 +39,21 @@ const mockedFetch = jest.mocked(fetchDocuments);
 const mockedUpload = jest.mocked(uploadDocument);
 const mockedScan = jest.mocked(scanReceipt);
 const mockedAttach = jest.mocked(attachReceipt);
+const mockedCreateDraft = jest.mocked(createDraft);
+const mockedConfirmDraft = jest.mocked(confirmDraft);
+const mockedDiscardDraft = jest.mocked(discardDraft);
+
+function draft(overrides: Partial<ReceiptDraft> = {}): ReceiptDraft {
+  return {
+    status: "pending",
+    amount: "45.500",
+    date: "2026-12-05T00:00:00Z",
+    note: "MONOPRIX",
+    createdAt: "2026-12-05T10:05:00Z",
+    transactionId: null,
+    ...overrides,
+  };
+}
 
 function document(overrides: Partial<DocumentItem> = {}): DocumentItem {
   return {
@@ -39,6 +64,7 @@ function document(overrides: Partial<DocumentItem> = {}): DocumentItem {
     sha256: "a".repeat(64),
     transactionId: null,
     uploadedAt: "2026-12-03T10:00:00Z",
+    draft: null,
     ...overrides,
   };
 }
@@ -73,7 +99,11 @@ function scan(overrides: Partial<ReceiptScan> = {}): ReceiptScan {
     merchant: "MONOPRIX",
     date: "2026-12-05T00:00:00Z",
     amount: "45.500",
-    text: "MONOPRIX\nTOTAL 45.500",
+    vat: "7.269",
+    vatRate: 19,
+    confidence: 86,
+    ocrConfidence: 85,
+    text: "MONOPRIX\nTVA 19% 7.269\nTOTAL 45.500",
     scannedAt: "2026-12-05T10:00:00Z",
     matches: [transaction()],
     ...overrides,
@@ -131,7 +161,7 @@ describe("ReceiptsScreen", () => {
     expect(queryByRole("button", { name: "Scanner" })).toBeNull();
   });
 
-  it("scans a receipt, shows parsed fields and links a suggested match", async () => {
+  it("scans a receipt, shows parsed fields, TVA, confidence and links a match", async () => {
     mockedFetch.mockResolvedValue([document()]);
     mockedScan.mockResolvedValue(scan());
     mockedAttach.mockResolvedValue(document({ transactionId: "tx-1" }));
@@ -151,6 +181,9 @@ describe("ReceiptsScreen", () => {
     });
     expect(getByText("Reçu lu")).toBeOnTheScreen();
     expect(getByText("45,500 TND · 5 déc. 2026")).toBeOnTheScreen();
+    // Phase 3: TVA (with rate) and the confidence score.
+    expect(getByText("TVA 19 % : 7,269 TND")).toBeOnTheScreen();
+    expect(getByText("Confiance : 86 %")).toBeOnTheScreen();
 
     await user.press(getByRole("button", { name: "Lier · 45,500 TND" }));
     await waitFor(() => {
@@ -158,6 +191,22 @@ describe("ReceiptsScreen", () => {
     });
     await waitFor(() => {
       expect(getByText("Reçu lié à la transaction.")).toBeOnTheScreen();
+    });
+  });
+
+  it("shows the TVA line without a rate when the receipt printed none", async () => {
+    mockedFetch.mockResolvedValue([document()]);
+    mockedScan.mockResolvedValue(scan({ vat: "0.300", vatRate: null }));
+    const user = userEvent.setup();
+    const { getByRole, getByText } = await renderScreen();
+
+    await waitFor(() => {
+      expect(getByRole("button", { name: "Scanner" })).toBeOnTheScreen();
+    });
+    await user.press(getByRole("button", { name: "Scanner" }));
+
+    await waitFor(() => {
+      expect(getByText("TVA : 0,300 TND")).toBeOnTheScreen();
     });
   });
 
@@ -218,6 +267,124 @@ describe("ReceiptsScreen", () => {
     });
     await waitFor(() => {
       expect(getByText("Commerçant : MONOPRIX")).toBeOnTheScreen();
+    });
+  });
+
+  it("creates a pending draft from a scan", async () => {
+    mockedFetch.mockResolvedValue([document()]);
+    mockedScan.mockResolvedValue(scan({ matches: [] }));
+    mockedCreateDraft.mockResolvedValue(document({ draft: draft() }));
+    const user = userEvent.setup();
+    const { getByRole } = await renderScreen();
+
+    await waitFor(() => {
+      expect(getByRole("button", { name: "Scanner" })).toBeOnTheScreen();
+    });
+    await user.press(getByRole("button", { name: "Scanner" }));
+    await waitFor(() => {
+      expect(getByRole("button", { name: "Créer un brouillon" })).toBeOnTheScreen();
+    });
+    await user.press(getByRole("button", { name: "Créer un brouillon" }));
+
+    await waitFor(() => {
+      expect(mockedCreateDraft).toHaveBeenCalledWith("doc-1");
+    });
+  });
+
+  it("renders a pending draft from the document list and confirms it", async () => {
+    mockedFetch.mockResolvedValue([document({ draft: draft() })]);
+    mockedConfirmDraft.mockResolvedValue({
+      transaction: transaction(),
+      document: document({
+        transactionId: "tx-1",
+        draft: draft({ status: "confirmed", transactionId: "tx-1" }),
+      }),
+    });
+    const user = userEvent.setup();
+    const { getByRole, getByText } = await renderScreen();
+
+    await waitFor(() => {
+      expect(getByText("Brouillon en attente")).toBeOnTheScreen();
+    });
+    expect(getByText("45,500 TND · 5 déc. 2026")).toBeOnTheScreen();
+    expect(getByText("MONOPRIX")).toBeOnTheScreen();
+
+    await user.press(getByRole("button", { name: "Confirmer" }));
+    await waitFor(() => {
+      expect(mockedConfirmDraft).toHaveBeenCalledWith("doc-1", {});
+    });
+    await waitFor(() => {
+      expect(getByText("Transaction créée et liée au reçu.")).toBeOnTheScreen();
+    });
+  });
+
+  it("requires typing the date to confirm a draft whose scan had none", async () => {
+    mockedFetch.mockResolvedValue([document({ draft: draft({ date: null }) })]);
+    const user = userEvent.setup();
+    const { getByRole, getByLabelText, getByText } = await renderScreen();
+
+    await waitFor(() => {
+      expect(getByLabelText("Date du reçu (AAAA-MM-JJ)")).toBeOnTheScreen();
+    });
+
+    // Confirming without a date shows a hint, nothing is sent.
+    await user.press(getByRole("button", { name: "Confirmer" }));
+    await waitFor(() => {
+      expect(getByText("Saisissez la date du reçu (AAAA-MM-JJ).")).toBeOnTheScreen();
+    });
+    expect(mockedConfirmDraft).not.toHaveBeenCalled();
+
+    // Typing the date sends it as the confirm override.
+    await user.type(getByLabelText("Date du reçu (AAAA-MM-JJ)"), "2026-12-06");
+    mockedConfirmDraft.mockResolvedValue({
+      transaction: transaction(),
+      document: document({ transactionId: "tx-1" }),
+    });
+    await user.press(getByRole("button", { name: "Confirmer" }));
+    await waitFor(() => {
+      expect(mockedConfirmDraft).toHaveBeenCalledWith("doc-1", { date: "2026-12-06" });
+    });
+  });
+
+  it("discards a pending draft", async () => {
+    mockedFetch.mockResolvedValue([document({ draft: draft() })]);
+    mockedDiscardDraft.mockResolvedValue(document());
+    const user = userEvent.setup();
+    const { getByRole, getByText } = await renderScreen();
+
+    await waitFor(() => {
+      expect(getByText("Brouillon en attente")).toBeOnTheScreen();
+    });
+    await user.press(getByRole("button", { name: "Abandonner" }));
+
+    await waitFor(() => {
+      expect(mockedDiscardDraft).toHaveBeenCalledWith("doc-1");
+    });
+    await waitFor(() => {
+      expect(getByText("Brouillon abandonné.")).toBeOnTheScreen();
+    });
+  });
+
+  it("shows a French error when draft creation fails", async () => {
+    mockedFetch.mockResolvedValue([document()]);
+    mockedScan.mockResolvedValue(scan({ matches: [] }));
+    mockedCreateDraft.mockRejectedValue(
+      new ApiRequestError(409, "receipt_draft_exists", "A pending draft already exists."),
+    );
+    const user = userEvent.setup();
+    const { getByRole, getByText } = await renderScreen();
+
+    await waitFor(() => {
+      expect(getByRole("button", { name: "Scanner" })).toBeOnTheScreen();
+    });
+    await user.press(getByRole("button", { name: "Scanner" }));
+    await waitFor(() => {
+      expect(getByRole("button", { name: "Créer un brouillon" })).toBeOnTheScreen();
+    });
+    await user.press(getByRole("button", { name: "Créer un brouillon" }));
+
+    await waitFor(() => {
+      expect(getByText("Un brouillon existe déjà pour ce reçu.")).toBeOnTheScreen();
     });
   });
 });

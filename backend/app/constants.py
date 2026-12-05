@@ -57,6 +57,10 @@ class AuditAction(StrEnum):
     DOCUMENT_SCAN = "document.scan"
     DOCUMENT_ATTACH = "document.attach"
     REPORT_EXPORT = "report.export"
+    # OCR improvements (Phase 3)
+    RECEIPT_DRAFT_CREATE = "receipt.draft.create"
+    RECEIPT_DRAFT_CONFIRM = "receipt.draft.confirm"
+    RECEIPT_DRAFT_DISCARD = "receipt.draft.discard"
     # Accounting (Sprint 7)
     JOURNAL_CREATE = "journal.create"
     ASSET_CREATE = "asset.create"
@@ -131,6 +135,12 @@ class ErrorCode:
     # Receipt OCR / reports (Sprint 6)
     OCR_UNAVAILABLE = "ocr_unavailable"
     OCR_UNSUPPORTED_TYPE = "ocr_unsupported_type"
+    # OCR improvements (Phase 3)
+    RECEIPT_DRAFT_NO_SCAN = "receipt_draft_no_scan"
+    RECEIPT_DRAFT_NO_AMOUNT = "receipt_draft_no_amount"
+    RECEIPT_DRAFT_EXISTS = "receipt_draft_exists"
+    RECEIPT_DRAFT_NOT_FOUND = "receipt_draft_not_found"
+    DOCUMENT_ALREADY_LINKED = "document_already_linked"
     # Accounting (Sprint 7)
     LEDGER_ACCOUNT_NOT_FOUND = "ledger_account_not_found"
     JOURNAL_LINES = "journal_lines"
