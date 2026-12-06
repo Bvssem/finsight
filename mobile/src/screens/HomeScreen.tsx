@@ -25,9 +25,9 @@ const PERIODS: { months: PeriodMonths; label: string }[] = [
 export function HomeScreen({ navigation }: { navigation?: HomeNavigationProp }) {
   const { colors } = useTheme();
   const user = useAuthStore((state) => state.user);
-  const [months, setMonths] = useState<PeriodMonths>(6);
+  const [periodMonths, setPeriodMonths] = useState<PeriodMonths>(6);
 
-  const query = useStatsSummary(months);
+  const query = useStatsSummary(periodMonths);
   const summary = query.data;
 
   return (
@@ -39,11 +39,11 @@ export function HomeScreen({ navigation }: { navigation?: HomeNavigationProp }) 
 
       <View style={styles.filters} accessibilityRole="tablist">
         {PERIODS.map(({ months: value, label }) => {
-          const active = months === value;
+          const active = periodMonths === value;
           return (
             <Pressable
               key={value}
-              onPress={() => setMonths(value)}
+              onPress={() => setPeriodMonths(value)}
               accessibilityRole="button"
               accessibilityLabel={label}
               accessibilityState={{ selected: active }}
@@ -218,6 +218,19 @@ export function HomeScreen({ navigation }: { navigation?: HomeNavigationProp }) 
           >
             <Text style={[styles.quickLinkText, { color: colors.text }]}>
               {t("home.budgetsLink")}
+            </Text>
+          </Pressable>
+          <Pressable
+            onPress={() => navigation.navigate("Insights")}
+            accessibilityRole="button"
+            accessibilityLabel={t("home.insightsLink")}
+            style={[
+              styles.quickLink,
+              { backgroundColor: colors.surface, borderColor: colors.border },
+            ]}
+          >
+            <Text style={[styles.quickLinkText, { color: colors.text }]}>
+              {t("home.insightsLink")}
             </Text>
           </Pressable>
         </View>
