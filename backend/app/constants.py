@@ -146,7 +146,7 @@ class ErrorCode:
     # Accounting (Sprint 7)
     LEDGER_ACCOUNT_NOT_FOUND = "ledger_account_not_found"
     JOURNAL_LINES = "journal_lines"
-    JOURNAL_UNBALANCED = "journal_unbalananced" if False else "journal_unbalanced"
+    JOURNAL_UNBALANCED = "journal_unbalanced"
     JOURNAL_LINE_ONE_SIDE = "journal_line_one_side"
     VAT_RATE_INVALID = "vat_rate_invalid"
     VAT_AMOUNT_REQUIRED = "vat_amount_required"
