@@ -46,6 +46,8 @@ export type AppStackParamList = {
   Notifications: undefined;
   /** Branch / ATM locator around the user (Sprint 8). */
   Branches: undefined;
+  /** ML insights: anomalies, recommendations, auto-labeling (Phase 4). */
+  Insights: undefined;
   /** Admin console: stats, users, audit (Sprint 8, admin role). */
   Admin: undefined;
 };
@@ -106,6 +108,11 @@ export type NotificationsNavigationProp = NativeStackScreenProps<
 export type BranchesNavigationProp = NativeStackScreenProps<
   AppStackParamList,
   "Branches"
+>["navigation"];
+
+export type InsightsNavigationProp = NativeStackScreenProps<
+  AppStackParamList,
+  "Insights"
 >["navigation"];
 
 export type AdminNavigationProp = NativeStackScreenProps<AppStackParamList, "Admin">["navigation"];
