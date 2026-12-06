@@ -207,4 +207,16 @@ describe("HomeScreen (dashboard)", () => {
     await user.press(getByRole("button", { name: "Mes transactions" }));
     expect(navigation.navigate).toHaveBeenCalledWith("Transactions");
   });
+
+  it("navigates to the ML insights screen", async () => {
+    mockedFetch.mockResolvedValue(summaryFixture());
+    const user = userEvent.setup();
+    const { getByRole } = await renderScreen();
+
+    await waitFor(() => {
+      expect(getByRole("button", { name: "Insights" })).toBeOnTheScreen();
+    });
+    await user.press(getByRole("button", { name: "Insights" }));
+    expect(navigation.navigate).toHaveBeenCalledWith("Insights");
+  });
 });
