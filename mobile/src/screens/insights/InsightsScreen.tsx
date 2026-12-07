@@ -37,9 +37,7 @@ export function InsightsScreen() {
     <Screen>
       <ScrollView contentContainerStyle={styles.content}>
         <Text style={[styles.title, { color: colors.text }]}>{t("insights.title")}</Text>
-        <Text style={[styles.subtitle, { color: colors.textMuted }]}>
-          {t("insights.subtitle")}
-        </Text>
+        <Text style={[styles.subtitle, { color: colors.textMuted }]}>{t("insights.subtitle")}</Text>
 
         {/* ------------------------------------------------------ anomalies */}
         <View style={[styles.card, { backgroundColor: colors.surface }]}>
@@ -146,9 +144,7 @@ export function InsightsScreen() {
                   disabled={autoLabel.isPending}
                 />
               ) : null}
-              {autoLabel.isError ? (
-                <ErrorBanner message={t("insights.autoLabel.error")} />
-              ) : null}
+              {autoLabel.isError ? <ErrorBanner message={t("insights.autoLabel.error")} /> : null}
               {result ? (
                 <View style={styles.result}>
                   <Text style={[styles.itemTitle, { color: colors.text }]}>

@@ -93,23 +93,21 @@ interface ApiRecommendationDto {
 
 /** Deterministic budget recommendations from the user's own history. */
 export function listRecommendations(): Promise<MlRecommendationsResult> {
-  return apiGet<{ items: ApiRecommendationDto[] }>("/api/v1/ml/recommendations").then(
-    (dto) => ({
-      items: dto.items.map((item) => ({
-        kind: item.kind as MlRecommendationsResult["items"][number]["kind"],
-        categoryId: item.category_id,
-        categoryName: item.category_name,
-        note: item.note,
-        budget: item.budget,
-        spent: item.spent,
-        projection: item.projection,
-        amount: item.amount,
-        monthlyTotal: item.monthly_total,
-        occurrences: item.occurrences,
-        monthsPresent: item.months_present,
-      })),
-    }),
-  );
+  return apiGet<{ items: ApiRecommendationDto[] }>("/api/v1/ml/recommendations").then((dto) => ({
+    items: dto.items.map((item) => ({
+      kind: item.kind as MlRecommendationsResult["items"][number]["kind"],
+      categoryId: item.category_id,
+      categoryName: item.category_name,
+      note: item.note,
+      budget: item.budget,
+      spent: item.spent,
+      projection: item.projection,
+      amount: item.amount,
+      monthlyTotal: item.monthly_total,
+      occurrences: item.occurrences,
+      monthsPresent: item.months_present,
+    })),
+  }));
 }
 
 /** Applies (or previews with dryRun) the model to unlabeled transactions. */
