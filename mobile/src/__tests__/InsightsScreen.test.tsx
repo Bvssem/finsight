@@ -2,11 +2,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, userEvent, waitFor } from "@testing-library/react-native";
 import { autoLabelCategories, listAnomalies, listRecommendations } from "../api/ml";
-import type {
-  AutoLabelResult,
-  MlAnomaliesResult,
-  MlRecommendationsResult,
-} from "../api/types";
+import type { AutoLabelResult, MlAnomaliesResult, MlRecommendationsResult } from "../api/types";
 import { InsightsScreen } from "../screens/insights/InsightsScreen";
 import { ThemeProvider } from "../theme/ThemeProvider";
 
