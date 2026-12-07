@@ -171,9 +171,7 @@ class TestAutoLabelEndpoint:
         detail = client.get(f"/api/v1/transactions/{unlabeled}", headers=auth_headers)
         assert detail.get_json()["category"] is None
 
-    def test_apply_is_audited_dry_run_is_not(
-        self, client: FlaskClient, auth_headers: dict
-    ) -> None:
+    def test_apply_is_audited_dry_run_is_not(self, client: FlaskClient, auth_headers: dict) -> None:
         from pymongo import MongoClient
 
         food = _category_id(client, auth_headers, "Alimentation")
@@ -298,9 +296,7 @@ class TestAnomaliesEndpoint:
 
     def test_uncategorized_bucket_is_scored(self, client: FlaskClient, auth_headers: dict) -> None:
         for index in range(8):
-            _create_transaction(
-                client, auth_headers, amount="25.000", date=_days_ago(60 - index)
-            )
+            _create_transaction(client, auth_headers, amount="25.000", date=_days_ago(60 - index))
         _create_transaction(client, auth_headers, amount="400.000", date=_days_ago(5))
 
         response = client.get("/api/v1/ml/anomalies", headers=auth_headers)
@@ -412,9 +408,7 @@ class TestRecommendationsEndpoint:
         # Both unbudgeted categories earn a suggestion, ranked by amount:
         # Alimentation (300/mo) before Transport (100/mo).
         assert [item["category_name"] for item in suggestions] == ["Alimentation", "Transport"]
-        suggestion = next(
-            item for item in suggestions if item["category_name"] == "Transport"
-        )
+        suggestion = next(item for item in suggestions if item["category_name"] == "Transport")
         assert suggestion["amount"] == "100.000"
         assert suggestion["months_present"] == 2
 
