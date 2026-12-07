@@ -503,7 +503,8 @@ export const fr = {
   "insights.rec.detail.freed": "libérables",
   "insights.rec.detail.monthlyTotal": "Total mensuel moyen",
   "insights.autoLabel.title": "Catégorisation automatique",
-  "insights.autoLabel.notTrained": "Pas encore assez d'historique étiqueté pour entraîner le modèle.",
+  "insights.autoLabel.notTrained":
+    "Pas encore assez d'historique étiqueté pour entraîner le modèle.",
   "insights.autoLabel.nothing": "Aucune transaction à catégoriser.",
   "insights.autoLabel.canLabel": "transaction(s) peuvent être catégorisées automatiquement",
   "insights.autoLabel.run": "Catégoriser automatiquement",
