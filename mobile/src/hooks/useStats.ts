@@ -1,6 +1,6 @@
-/** TanStack Query hooks for dashboard statistics. */
-import { useQuery } from "@tanstack/react-query";
+/** TanStack Query hooks for dashboard statistics (Phase 5 offline cache). */
 import { fetchStatsSummary } from "../api/stats";
+import { useCachedQuery } from "./useCachedQuery";
 
 export const STATS_KEYS = {
   all: ["stats"] as const,
@@ -9,8 +9,9 @@ export const STATS_KEYS = {
 
 /** Dashboard summary for a window of `months` calendar months (1-12). */
 export function useStatsSummary(months: number) {
-  return useQuery({
+  return useCachedQuery({
     queryKey: STATS_KEYS.summary(months),
+    cacheKey: `stats:summary:${months}`,
     queryFn: () => fetchStatsSummary(months),
   });
 }

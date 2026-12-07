@@ -9,6 +9,7 @@ import * as SecureStore from "expo-secure-store";
 import { create } from "zustand";
 import * as authApi from "../api/auth";
 import { configureAuthHandlers } from "../api/client";
+import { clearReadCache } from "../offline/readCache";
 import type { AuthTokens, AuthUser } from "../api/types";
 
 const ACCESS_TOKEN_KEY = "finsight.access";
@@ -98,6 +99,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     await SecureStore.deleteItemAsync(ACCESS_TOKEN_KEY);
     await SecureStore.deleteItemAsync(REFRESH_TOKEN_KEY);
     await SecureStore.deleteItemAsync(USER_KEY);
+    // Phase 5: the offline read cache holds financial data — wipe it on
+    // every session end (logout, all-devices, expiry) so a shared device
+    // never serves one user's numbers to the next.
+    await clearReadCache();
     set({ status: "unauthenticated", user: null });
   },
 }));

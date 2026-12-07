@@ -9,6 +9,7 @@ import {
   type BudgetChanges,
   type BudgetInput,
 } from "../api/budgets";
+import { useCachedQuery } from "./useCachedQuery";
 
 export const BUDGET_KEYS = {
   all: ["budgets"] as const,
@@ -18,8 +19,9 @@ export const BUDGET_KEYS = {
 
 /** Budgets of one "YYYY-MM" month, each with live progress. */
 export function useBudgets(month: string) {
-  return useQuery({
+  return useCachedQuery({
     queryKey: BUDGET_KEYS.list(month),
+    cacheKey: `budgets:list:${month}`,
     queryFn: () => fetchBudgets(month),
   });
 }

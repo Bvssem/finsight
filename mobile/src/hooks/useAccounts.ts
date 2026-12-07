@@ -15,6 +15,7 @@ import {
   type AccountChanges,
   type AccountInput,
 } from "../api/accounts";
+import { useCachedQuery } from "./useCachedQuery";
 import { BUDGET_KEYS } from "./useBudgets";
 import { STATS_KEYS } from "./useStats";
 import { TRANSACTION_KEYS } from "./useTransactions";
@@ -27,8 +28,9 @@ export const ACCOUNT_KEYS = {
 
 /** Accounts with live balances; archived ones included when requested. */
 export function useAccounts(includeArchived = false) {
-  return useQuery({
+  return useCachedQuery({
     queryKey: ACCOUNT_KEYS.list(includeArchived),
+    cacheKey: `accounts:list:${includeArchived}`,
     queryFn: () => fetchAccounts({ includeArchived }),
   });
 }
