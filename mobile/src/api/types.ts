@@ -855,10 +855,7 @@ export interface MlAnomaliesResult {
 }
 
 export type MlRecommendationKind =
-  | "budget_overrun_risk"
-  | "recurring_expense"
-  | "budget_suggestion"
-  | "savings_hint";
+  "budget_overrun_risk" | "recurring_expense" | "budget_suggestion" | "savings_hint";
 
 /** One deterministic recommendation from GET /ml/recommendations. */
 export interface MlRecommendation {
