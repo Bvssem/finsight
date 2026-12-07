@@ -5,6 +5,7 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-nati
 import { BarChart, PieChart } from "react-native-gifted-charts";
 import { Button } from "../components/ui/Button";
 import { Screen } from "../components/ui/Screen";
+import { StaleDataBanner } from "../components/ui/StaleDataBanner";
 import { useStatsSummary } from "../hooks/useStats";
 import { t } from "../i18n/fr";
 import type { HomeNavigationProp } from "../navigation/types";
@@ -62,6 +63,8 @@ export function HomeScreen({ navigation }: { navigation?: HomeNavigationProp }) 
           );
         })}
       </View>
+
+      <StaleDataBanner cachedAt={query.cachedAt} />
 
       {query.isPending ? (
         <View style={styles.center} accessibilityLabel={t("common.loading")}>

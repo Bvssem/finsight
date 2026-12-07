@@ -33,11 +33,11 @@ FinSight est votre compagnon de finances personnelles et professionnelles : tran
 
 ## Agences & distributeurs (nouveau)
 
-Réglages → « Agences & distributeurs » : autorisez la localisation, FinSight affiche les agences et distributeurs de la banque de démonstration les plus proches (distance, filtre, ouverture dans Plans). *Catalogue de démonstration : positions approximatives en centre-ville.*
+Réglages → « Agences & distributeurs » : autorisez la localisation, FinSight affiche les agences et distributeurs de la banque de démonstration les plus proches (distance, filtre, ouverture dans Plans). Le bouton « Vue carte » dessine les mêmes résultats sur une carte : fond OpenStreetMap, déplacement au doigt, zoom +/-, épingles colorées par type — touchez une épingle pour retrouver la fiche (adresse, distance, ouverture dans Plans). *Catalogue de démonstration : positions approximatives en centre-ville.*
 
 ## Hors ligne (nouveau)
 
-Plus de réseau ? Continuez à créer, modifier et supprimer des transactions : les changements sont mis en file d'attente sur l'appareil et **synchronisés automatiquement** au retour de la connexion (premier plan). Les rejeux ne créent jamais de doublons.
+Plus de réseau ? Continuez à créer, modifier et supprimer des transactions : les changements sont mis en file d'attente sur l'appareil et **synchronisés automatiquement** au retour de la connexion (premier plan). Les rejeux ne créent jamais de doublons. La **lecture** aussi résiste au hors-ligne : le tableau de bord, la liste des transactions (première page), les comptes, les budgets et les agences sont conservés dans un cache local SQLite et resservis avec un bandeau ambre « Hors ligne — données locales du … » quand le serveur est injoignable. Ce cache est effacé à chaque déconnexion : rien ne fuite vers le prochain utilisateur d'un appareil partagé.
 
 ## Comptes, entités et données
 

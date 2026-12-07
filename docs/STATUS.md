@@ -1,6 +1,6 @@
 # FinSight — Requirements Status
 
-> Last updated: 2026-12-06 (Phase 4 — ML insights: auto-labeling, anomaly detection, recommendations).
+> Last updated: 2026-12-07 (Phase 5 — offline read cache + branch map).
 > Status legend: **Done** / **Partial** / **Not done**. "Evidence" names a file
 > or test in this repository that substantiates the status. Only statuses that
 > can be backed by the repo are claimed.
@@ -26,22 +26,22 @@ table will be completed with a status and one line of evidence per requirement.
 | 4 | CSV/Excel import + rollback, duplicate detection, bank provider sandbox | Done | `backend/tests/test_imports.py` (incl. Phase 1 duplicate & analyze tests), `test_bank.py` |
 | 5 | Receipt OCR, matching, expense reports | Done | `backend/tests/test_receipts.py` (incl. Phase 3 TVA/confidence/draft tests), `test_reports.py`, `test_documents.py` (includes a real end-to-end Tesseract test, skipped when tesseract is absent) |
 | 6 | Accounting (journal, statements, VAT, assets, exports) | Done | `backend/tests/test_accounting.py`, `test_assets.py` |
-| 7 | ML categorization, notifications, branches, offline sync, admin, security hardening, docs | Done | `backend/tests/test_ml.py` (incl. Phase 4 detector/recommender unit tests), `test_insights.py` (Phase 4: auto-label/anomalies/recommendations endpoints, IDOR, audit), `test_notifications.py`, `test_branches.py`, `test_sync.py`, `test_admin.py` (incl. Phase 2 admin deletion tests), `test_security_headers.py`; `mobile/src/offline/`; `mobile/src/screens/insights/` (Phase 4); `docs/` |
+| 7 | ML categorization, notifications, branches, offline sync, admin, security hardening, docs | Done | `backend/tests/test_ml.py` (incl. Phase 4 detector/recommender unit tests), `test_insights.py` (Phase 4: auto-label/anomalies/recommendations endpoints, IDOR, audit), `test_notifications.py`, `test_branches.py`, `test_sync.py`, `test_admin.py` (incl. Phase 2 admin deletion tests), `test_security_headers.py`; `mobile/src/offline/readCache.ts` (Phase 5 offline read cache) + outbox; `mobile/src/screens/insights/` (Phase 4); `mobile/src/screens/branches/BranchMapScreen.tsx` (Phase 5 map); `docs/` |
 | 8 | Security review & finalization | **Partial** | `test_config_security.py`, `test_rate_limit.py`, `test_security_headers.py`; pip-audit clean (2026-12-05). Remaining: npm audit, full doc-vs-code verification pass, final snapshot zip (planned Phase 6) |
 
-## Quality gates (real runs, 2026-12-06)
+## Quality gates (real runs, 2026-12-07)
 
 | Gate | Command | Result |
 |------|---------|--------|
-| Backend tests | `.venv/bin/python -m pytest --cov=app --cov-report=term-missing` | **572 passed**, coverage **96 %** (2026-12-06, Phase 4; +50 Phase 4 tests in `test_ml.py` + `test_insights.py` — anomaly detector math incl. zero-MAD floor/contamination, all four recommendation rules, auto-label threshold/dry-run/audit/IDOR, window validation; dates relative to now) |
-| Mobile tests | `npx jest` × 3 consecutive runs on the final code | **150 passed / 22 suites** each run (2026-12-06, Phase 4; +5 tests in `InsightsScreen.test.tsx` — anomaly/recommendation rendering, empty/not-trained states, preview-then-apply flow — and +1 navigation test in `HomeScreen.test.tsx`) |
+| Backend tests | `.venv/bin/python -m pytest --cov=app --cov-report=term-missing` | **572 passed**, coverage **96 %** (2026-12-07, Phase 5; backend unchanged from Phase 4 — the phase is mobile-only, the suite re-verified) |
+| Mobile tests | `npx jest` × 3 consecutive runs on the final code | **162 passed / 24 suites** each run (2026-12-07, Phase 5; +12 tests — `readCache.test.ts` (write-through, offline fallback, no-cache rethrow, server-error rethrow, clear, 200-key bound), `BranchMapScreen.test.tsx` (locate gate, tiles+pins html, filter, pin selection, offline stale path), `authStore.test.ts` (logout wipes the cache)) |
 | TypeScript | `npx tsc --noEmit` | clean |
 | ESLint | `npm run lint` | 0 errors, 1 warning (`react-hooks/incompatible-library` on `AccountFormScreen.tsx` — React Compiler skips React Hook Form components; informational, no action) |
-| Prettier | `npm run format:check` | clean (Phase 4 formatted the new insights files after writing them) |
+| Prettier | `npm run format:check` | clean (Phase 5 formatted the new files after writing them) |
 | Ruff | `.venv/bin/ruff check app tests` | All checks passed |
 | Black | `.venv/bin/black --check app tests` | 139 files unchanged |
 | mypy | `.venv/bin/mypy app` | Success: no issues in 109 source files |
-| Bandit | `.venv/bin/bandit -r app` | 10 findings, **all severity Low** (unchanged since Phase 1 — none in Phase 4 files): 8× B105 false positives (error-code string constants like `"token_expired"`), 1× B101 type-narrowing `assert` (`repositories/notifications.py:112` — same upsert assert), 1× B311 seeded `random.Random` in the bank **sandbox** data generator (`services/bank_provider.py:111`). All reviewed; none are secrets or crypto misuse |
+| Bandit | `.venv/bin/bandit -r app` | 10 findings, **all severity Low** (unchanged since Phase 1 — none in Phase 5 files, which are TypeScript): 8× B105 false positives (error-code string constants like `"token_expired"`), 1× B101 type-narrowing `assert` (`repositories/notifications.py:112` — same upsert assert), 1× B311 seeded `random.Random` in the bank **sandbox** data generator (`services/bank_provider.py:111`). All reviewed; none are secrets or crypto misuse |
 | pip-audit | `.venv/bin/pip-audit -r requirements.txt` | No known vulnerabilities |
 
 ## Known gaps (honest list)
@@ -69,9 +69,17 @@ table will be completed with a status and one line of evidence per requirement.
   extrapolation; the Naive Bayes confidence is not calibrated (the 0.6
   auto-label bar is a tuned constant); recurring detection matches literal
   notes (no merchant field); auto-labeling updates `category_id` only.
-- Planned later phases (not started): offline SQLite cache + map screen,
-  accounting completion, final hardening. (Import duplicate detection was
-  delivered in Phase 1; account deletion/export and admin user deletion in
-  Phase 2; OCR improvements — VAT, confidence, pending drafts — in Phase 3;
-  ML insights — auto-labeling, anomaly detection, recommendations — in
-  Phase 4.)
+- Phase 5 honest limitations: the offline cache is read-only stale data
+  (writes still go through the outbox) and only the transactions list's
+  **first page** is cached — deeper pages need network; cached payloads are
+  served regardless of age (the banner shows the fetch date; 30-day-old
+  entries are purged from storage, not refused); the map's raster tiles
+  need network, so offline the canvas stays blank while pins keep their
+  positions; the branch catalog remains sandbox demo data; the map is a
+  minimal hand-rolled slippy map (no rotate/satellite, zoom levels 6-16).
+- Planned later phases (not started): accounting completion, final
+  hardening. (Import duplicate detection was delivered in Phase 1; account
+  deletion/export and admin user deletion in Phase 2; OCR improvements —
+  VAT, confidence, pending drafts — in Phase 3; ML insights — auto-labeling,
+  anomaly detection, recommendations — in Phase 4; offline SQLite read
+  cache + branch map in Phase 5.)

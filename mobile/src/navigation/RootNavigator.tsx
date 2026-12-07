@@ -26,6 +26,7 @@ import { AssetsScreen } from "../screens/assets/AssetsScreen";
 import { SettingsScreen } from "../screens/settings/SettingsScreen";
 import { NotificationsScreen } from "../screens/notifications/NotificationsScreen";
 import { BranchesScreen } from "../screens/branches/BranchesScreen";
+import { BranchMapScreen } from "../screens/branches/BranchMapScreen";
 import { AdminScreen } from "../screens/admin/AdminScreen";
 import { InsightsScreen } from "../screens/insights/InsightsScreen";
 import { getOutboxStorage } from "../offline/sqliteOutbox";
@@ -132,6 +133,11 @@ function AppNavigator() {
         name="Branches"
         component={BranchesScreen}
         options={{ title: t("branches.title") }}
+      />
+      <AppStack.Screen
+        name="BranchMap"
+        component={BranchMapScreen}
+        options={{ title: t("branches.map.title") }}
       />
       <AppStack.Screen
         name="Insights"

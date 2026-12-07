@@ -4,6 +4,7 @@ import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from "
 import type { Transaction } from "../../api/types";
 import { Button } from "../../components/ui/Button";
 import { Screen } from "../../components/ui/Screen";
+import { StaleDataBanner } from "../../components/ui/StaleDataBanner";
 import { useTransactionsInfinite } from "../../hooks/useTransactions";
 import { t } from "../../i18n/fr";
 import type { TransactionsNavigationProp } from "../../navigation/types";
@@ -59,6 +60,8 @@ export function TransactionsScreen({ navigation }: { navigation: TransactionsNav
         title={t("transactions.add")}
         onPress={() => navigation.navigate("TransactionForm")}
       />
+
+      <StaleDataBanner cachedAt={query.cachedAt} />
 
       {query.isPending ? (
         <View style={styles.center} accessibilityLabel={t("common.loading")}>

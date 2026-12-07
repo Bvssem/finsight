@@ -1,6 +1,7 @@
 /** Auth store tests: token persistence (secure store) and session flows. */
 import * as SecureStore from "expo-secure-store";
 import { useAuthStore } from "../stores/authStore";
+import { readThrough } from "../offline/readCache";
 import type { AuthResult } from "../api/auth";
 import type { AuthUser } from "../api/types";
 
@@ -133,5 +134,27 @@ describe("authStore", () => {
     await useAuthStore.getState().logout();
 
     expect(useAuthStore.getState().status).toBe("unauthenticated");
+  });
+
+  it("wipes the offline read cache on logout (shared-device privacy, Phase 5)", async () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const sqlite = require("expo-sqlite") as {
+      __resetReadCache: () => void;
+      __readCacheSize: () => number;
+    };
+    sqlite.__resetReadCache();
+    storage.set("finsight.access", "access-1");
+    storage.set("finsight.refresh", "refresh-1");
+    useAuthStore.setState({ status: "authenticated", user });
+    authApi.logout.mockResolvedValueOnce(undefined);
+
+    // Prime the cache with data the next device user must never see.
+    await readThrough("leak-check", async () => ({ balance: "1234.567" }));
+    expect(sqlite.__readCacheSize()).toBe(1);
+
+    await useAuthStore.getState().logout();
+
+    expect(useAuthStore.getState().status).toBe("unauthenticated");
+    expect(sqlite.__readCacheSize()).toBe(0);
   });
 });
