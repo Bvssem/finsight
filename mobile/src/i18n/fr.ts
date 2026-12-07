@@ -474,6 +474,13 @@ export const fr = {
   "branches.filter.branch": "Agence",
   "branches.filter.atm": "Distributeur",
   "branches.openInMaps": "Ouvrir dans Plans",
+  "branches.showMap": "Vue carte",
+  "branches.map.title": "Carte des agences",
+  "branches.map.hint": "Touchez une épingle pour afficher les détails de l'agence.",
+  "branches.map.offlineTiles":
+    "Hors ligne : les fonds de carte ne se chargent pas, les épingles restent visibles.",
+
+  "offline.banner": "Hors ligne — données locales du",
 
   "ml.suggestions": "Catégorie suggérée",
   "ml.apply": "Utiliser",
