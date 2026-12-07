@@ -214,6 +214,41 @@ class TransactionsRepository(BaseRepository):
             .limit(limit)
         )
 
+    def unlabeled_for_user(self, user_id: ObjectId, *, limit: int = 100) -> list[dict[str, Any]]:
+        """Newest uncategorized transactions that still carry a note.
+
+        Auto-label input (Phase 4): a transaction without a note cannot be
+        classified, and one already categorized needs no help.
+        """
+        return list(
+            self._collection.find(
+                {
+                    "user_id": user_id,
+                    "category_id": None,
+                    "note": {"$nin": [None, ""]},
+                }
+            )
+            .sort([("date", -1), ("_id", -1)])
+            .limit(limit)
+        )
+
+    def expenses_since(
+        self, user_id: ObjectId, *, date_from: datetime, limit: int = 2000
+    ) -> list[dict[str, Any]]:
+        """The user's expenses since ``date_from``, OLDEST FIRST.
+
+        The anomaly detector and the recommendation rules walk history in
+        chronological order; the sort happens here so the service layer
+        never re-sorts unbounded data.
+        """
+        return list(
+            self._collection.find(
+                {"user_id": user_id, "type": "expense", "date": {"$gte": date_from}}
+            )
+            .sort([("date", 1), ("_id", 1)])
+            .limit(limit)
+        )
+
     def count_by_user(self) -> dict[str, int]:
         """user_id -> transaction count (one aggregation, admin console)."""
         rows = self._collection.aggregate(

@@ -38,6 +38,7 @@ from app.services.categories_service import CategoryService
 from app.services.documents_service import DocumentsService
 from app.services.entities_service import EntityService
 from app.services.import_service import ImportService
+from app.services.insights_service import InsightsService
 from app.services.lifecycle_service import build_lifecycle_service
 from app.services.ml_service import MlService
 from app.services.notifications_service import NotificationsService
@@ -227,6 +228,17 @@ def get_ml_service() -> MlService:
     return MlService(
         transactions=TransactionsRepository(db),
         categories=CategoriesRepository(db),
+        audit=AuditService(AuditLogsRepository(db)),
+    )
+
+
+def get_insights_service() -> InsightsService:
+    """Build an InsightsService bound to the current application's database."""
+    db = get_db()
+    return InsightsService(
+        transactions=TransactionsRepository(db),
+        categories=CategoriesRepository(db),
+        budgets=BudgetsRepository(db),
     )
 
 

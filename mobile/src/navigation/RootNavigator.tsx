@@ -27,6 +27,7 @@ import { SettingsScreen } from "../screens/settings/SettingsScreen";
 import { NotificationsScreen } from "../screens/notifications/NotificationsScreen";
 import { BranchesScreen } from "../screens/branches/BranchesScreen";
 import { AdminScreen } from "../screens/admin/AdminScreen";
+import { InsightsScreen } from "../screens/insights/InsightsScreen";
 import { getOutboxStorage } from "../offline/sqliteOutbox";
 import { Outbox } from "../offline/outbox";
 import { flushOutbox } from "../offline/syncWorker";
@@ -131,6 +132,11 @@ function AppNavigator() {
         name="Branches"
         component={BranchesScreen}
         options={{ title: t("branches.title") }}
+      />
+      <AppStack.Screen
+        name="Insights"
+        component={InsightsScreen}
+        options={{ title: t("insights.title") }}
       />
       <AppStack.Screen name="Admin" component={AdminScreen} options={{ title: t("admin.title") }} />
     </AppStack.Navigator>

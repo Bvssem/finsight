@@ -3,6 +3,75 @@
 All notable changes to FinSight. The project is versioned by sprint/phase (no
 semver releases): each entry maps to a pull request on `main`.
 
+## [Phase 4] — 2026-12-06 — ML insights: auto-labeling, anomaly detection, recommendations
+
+### Added
+- `POST /ml/auto-label` — categorize the user's unlabeled transactions with
+  their own per-user Naive Bayes model. One model per transaction type
+  (an expense note can never land in an income category); an assignment
+  happens only when the top softmax prediction reaches 0.6 and the category
+  is still owned and alive. `dry_run: true` previews without writing (and
+  without auditing). Response: `trained`, `candidates`, `labeled`,
+  `skipped`, `average_confidence` and the applied `items`. Bounded at 100
+  candidates per call; audited as `ml.auto_label` with the counts.
+- `GET /ml/anomalies?days=180` — robust anomaly detection over the user's
+  own expenses: each expense is scored with the modified z-score
+  (0.6745 · (x − median) / MAD) against the same category's prior expenses
+  strictly before it, inside the scan window (7-365 days). A category needs
+  8+ priors before its later expenses are scored; a zero MAD is floored at
+  5 % of the median (constant baselines stay scoreable without "infinite"
+  scores after one outlier contaminates the deviations). Severity `high`
+  from 2× the threshold. Newest-first, capped at 50 items.
+- `GET /ml/recommendations` — four deterministic rules over the last 6
+  months of the user's expenses, ordered risk-first, capped at 5 items:
+  `budget_overrun_risk` (linear month-end projection vs this month's
+  budget), `recurring_expense` (same note at a ~monthly cadence — gaps
+  25-35 days, amounts within ±20 % of the median, 3+ occurrences),
+  `budget_suggestion` (median monthly spend for unbudgeted categories
+  active 2+ of the last 3 months), `savings_hint` (20 % of the top expense
+  category's mean monthly total).
+- Mobile (French UI): a new **Insights** screen (reachable from a third
+  quick link on the home dashboard) with three sections — detected
+  anomalies (amount, category median, z-score, severity), the
+  recommendations with per-kind detail lines, and the auto-label card
+  (dry-run preview count, run button, result summary with skipped count
+  and average confidence). New hooks `useAnomalies`, `useRecommendations`,
+  `useAutoLabelPreview`, `useAutoLabel` (invalidates transactions, stats
+  and ML queries after an apply).
+- Backend constants: `ML_AUTO_LABEL_THRESHOLD` (0.6), `ML_AUTO_LABEL_MAX`
+  (100), `ML_ANOMALY_MAX_RESULTS` (50), `ML_ANOMALY_Z_THRESHOLD` (3.5),
+  `ML_ANOMALY_MIN_SAMPLES` (8), `ML_ANOMALY_WINDOW_DAYS` (180),
+  `ML_RECOMMENDATION_MONTHS` (6), `ML_MAX_RECOMMENDATIONS` (5),
+  `ML_RECURRING_MIN_OCCURRENCES` (3), `ML_RECURRING_GAP_TOLERANCE_DAYS`
+  (5), `ML_RECURRING_AMOUNT_TOLERANCE` (0.2); audit action
+  `ml.auto_label`.
+- Tests: +50 backend (detector math incl. zero-MAD floor and contamination
+  case, every recommendation rule, endpoint IDOR isolation, dry-run
+  immutability, audit written-on-apply-only, persistence, cross-user
+  safety, window validation; dates computed relative to now so the tests
+  hold on any run date) and +6 mobile (anomaly/recommendation rendering
+  with French labels and 3-decimal TND, empty and not-trained states,
+  preview-then-apply flow, home navigation).
+
+### Honest limitations
+- Anomaly detection is a robust-statistics heuristic (median/MAD), not a
+  trained model; baselines are built inside the scan window only (a
+  category's older history does not count), and priors include earlier
+  anomalies (contamination — the median/MAD choice limits the damage).
+- Recommendations are deterministic rules over the user's own history,
+  not learned preferences; the overrun projection is a linear
+  extrapolation of month-to-date spending (no seasonality, no per-day
+  pattern).
+- The Naive Bayes softmax confidence is not a calibrated probability
+  (same as Phase 3); the 0.6 auto-label bar is a tuned constant, not a
+  statistical guarantee. Low-confidence candidates are skipped, never
+  guessed.
+- Recurring detection matches literal notes (case/spacing-normalized);
+  there is no merchant field, so "Netflix" vs "NETFLIX ABONNEMENT" vs
+  "Abonnement streaming" are different series.
+- Auto-labeling updates `category_id` only; it never touches amounts,
+  dates or notes, and does not emit notifications.
+
 ## [Phase 3] — 2026-12-06 — OCR improvements: VAT extraction, confidence scores, pending drafts
 
 ### Added

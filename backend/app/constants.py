@@ -74,6 +74,8 @@ class AuditAction(StrEnum):
     USER_DELETED = "admin.user_deleted"
     DATA_EXPORT = "data.export"
     DATA_DELETION = "data.deletion"
+    # ML insights (Phase 4)
+    ML_AUTO_LABEL = "ml.auto_label"
 
 
 class ErrorCode:
@@ -233,6 +235,30 @@ ML_MIN_SAMPLES_PER_CLASS = 2
 ML_MAX_SUGGESTIONS = 3
 #: Training set size cap (newest transactions kept).
 ML_MAX_TRAINING_SAMPLES = 2000
+
+# ML insights (Phase 4).
+#: Softmax confidence a suggestion must reach before auto-labeling applies it.
+ML_AUTO_LABEL_THRESHOLD = 0.6
+#: Maximum uncategorized transactions labeled per auto-label call.
+ML_AUTO_LABEL_MAX = 100
+#: Anomalies returned per request.
+ML_ANOMALY_MAX_RESULTS = 50
+#: Robust (median/MAD) z-score above which an expense is anomalous.
+ML_ANOMALY_Z_THRESHOLD = 3.5
+#: Prior same-category expenses required before anomaly scoring kicks in.
+ML_ANOMALY_MIN_SAMPLES = 8
+#: Anomaly scan window (days, default query value).
+ML_ANOMALY_WINDOW_DAYS = 180
+#: Months of history the recommendation rules consider.
+ML_RECOMMENDATION_MONTHS = 6
+#: Recommendations returned per request.
+ML_MAX_RECOMMENDATIONS = 5
+#: Occurrences required before a note is called recurring.
+ML_RECURRING_MIN_OCCURRENCES = 3
+#: Gap tolerance (days) around a monthly cadence for recurring detection.
+ML_RECURRING_GAP_TOLERANCE_DAYS = 5
+#: Amount spread (relative to the median) allowed in a recurring series.
+ML_RECURRING_AMOUNT_TOLERANCE = 0.2
 
 # Notifications.
 #: Page size cap for GET /notifications.

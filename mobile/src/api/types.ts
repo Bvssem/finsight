@@ -834,6 +834,68 @@ export interface MlSuggestResult {
   items: MlSuggestion[];
 }
 
+/** One flagged expense from GET /ml/anomalies (Phase 4). */
+export interface MlAnomaly {
+  transactionId: string;
+  categoryId: string | null;
+  categoryName: string | null;
+  note: string | null;
+  date: string;
+  amount: string;
+  median: string;
+  sampleSize: number;
+  zScore: number;
+  severity: "medium" | "high";
+}
+
+export interface MlAnomaliesResult {
+  windowDays: number;
+  scanned: number;
+  items: MlAnomaly[];
+}
+
+export type MlRecommendationKind =
+  "budget_overrun_risk" | "recurring_expense" | "budget_suggestion" | "savings_hint";
+
+/** One deterministic recommendation from GET /ml/recommendations. */
+export interface MlRecommendation {
+  kind: MlRecommendationKind;
+  categoryId: string | null;
+  categoryName: string | null;
+  note: string | null;
+  budget: string | null;
+  spent: string | null;
+  projection: string | null;
+  amount: string | null;
+  monthlyTotal: string | null;
+  occurrences: number | null;
+  monthsPresent: number | null;
+}
+
+export interface MlRecommendationsResult {
+  items: MlRecommendation[];
+}
+
+/** One assignment made (or previewed) by POST /ml/auto-label. */
+export interface AutoLabelItem {
+  transactionId: string;
+  note: string;
+  type: TransactionType;
+  date: string;
+  categoryId: string;
+  categoryName: string;
+  confidence: number;
+}
+
+export interface AutoLabelResult {
+  trained: boolean;
+  candidates: number;
+  labeled: number;
+  skipped: number;
+  averageConfidence: number | null;
+  items: AutoLabelItem[];
+}
+
 export type SyncOp = "create" | "update" | "delete";
 
 /** One queued offline mutation (wire format). */
