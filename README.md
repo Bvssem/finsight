@@ -96,8 +96,8 @@ docker-compose.yml
 
 ## Test coverage
 
-- Backend: `pytest --cov=app --cov-fail-under=80` — **453 tests, 96 % overall** (services 91–100 %, Sprint 8 modules 91–100 %).
-- Mobile: Jest + React Native Testing Library — **124 tests** (screens, store, API client refresh flow, offline outbox).
+- Backend: `pytest --cov=app --cov-fail-under=80` — **572 tests, 96 % overall** (services 91–100 %; counts as of Phase 5, which was mobile-only).
+- Mobile: Jest + React Native Testing Library — **162 tests** (screens, store, API client refresh flow, offline outbox + read cache, branch map).
 
 ## Sprint 8 — Intelligence, notifications, hors-ligne, administration
 
@@ -118,4 +118,4 @@ docker-compose.yml
 5. ✅ Receipt OCR (OpenCV + Tesseract), matching, expense reports — GridFS archive (Sprint 5), OCR + reports (Sprint 6)
 6. ✅ Accounting (double-entry, assets, balance sheet, income statement, VAT), Excel/PDF exports
 7. ✅ ML smart categorization (Naive Bayes per user), notifications (budget alerts), branch/ATM locator, offline sync (idempotent outbox), admin console, security hardening (no-store cache policy, DB-verified admin guard), full docs (`docs/`)
-8. ✅ Security review & finalization: 453 backend tests (96 %), 124 mobile tests, full documentation set
+8. ✅ Security review & finalization: 572 backend tests (96 %), 162 mobile tests, full documentation set
