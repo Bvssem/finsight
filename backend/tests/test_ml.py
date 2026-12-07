@@ -229,6 +229,7 @@ class TestSuggestEndpoint:
 
 # --------------------------------------------------- Phase 4: anomaly detector
 
+
 class TestModifiedZScore:
     def test_no_priors_is_no_verdict(self) -> None:
         from app.ml.anomaly import modified_z_score
@@ -349,6 +350,7 @@ class TestDetectAnomalies:
 
 
 # ------------------------------------------------- Phase 4: recommendation rules
+
 
 class TestMonthKeys:
     def test_last_three_months(self) -> None:
