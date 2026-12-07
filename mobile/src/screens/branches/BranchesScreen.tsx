@@ -1,6 +1,7 @@
 /**
  * Branch & ATM locator (Sprint 8): nearest demo-bank locations around the
  * user's position (expo-location), with a type filter and open-in-maps.
+ * Phase 5: a "map view" button opens the same results on a map screen.
  */
 import { useState } from "react";
 import * as Location from "expo-location";
@@ -20,11 +21,12 @@ import { ErrorBanner } from "../../components/ui/ErrorBanner";
 import { Screen } from "../../components/ui/Screen";
 import { useBranches } from "../../hooks/useBranches";
 import { t } from "../../i18n/fr";
+import type { BranchesNavigationProp } from "../../navigation/types";
 import { useTheme } from "../../theme/ThemeProvider";
 
 type BranchTypeFilter = "all" | "branch" | "atm";
 
-export function BranchesScreen() {
+export function BranchesScreen({ navigation }: { navigation: BranchesNavigationProp }) {
   const { colors } = useTheme();
   const [position, setPosition] = useState<{ lat: number; lng: number } | null>(null);
   const [permissionError, setPermissionError] = useState<string | null>(null);
@@ -58,6 +60,12 @@ export function BranchesScreen() {
       <Text style={{ color: colors.textMuted, marginBottom: 12 }}>{t("branches.demoNotice")}</Text>
 
       <Button title={t("branches.locate")} onPress={() => void locate()} />
+
+      <Button
+        title={t("branches.showMap")}
+        onPress={() => navigation.navigate("BranchMap")}
+        variant="secondary"
+      />
 
       {permissionError !== null ? <ErrorBanner message={permissionError} /> : null}
 
