@@ -3,6 +3,64 @@
 All notable changes to FinSight. The project is versioned by sprint/phase (no
 semver releases): each entry maps to a pull request on `main`.
 
+## [Phase 5] — 2026-12-07 — Offline read cache + branch map
+
+### Added
+- Offline SQLite **read cache** (`mobile/src/offline/readCache.ts`): the
+  Sprint 8 outbox already queues writes offline; reads now follow. A new
+  `readThrough(key, fetcher)` helper is network-first — a successful fetch
+  writes the payload to a dedicated `finsight-cache.db` (best-effort: a
+  broken database degrades to network-only), and only when the request
+  never reaches the server (`ApiRequestError` status 0) does it serve the
+  last cached payload. Server errors (4xx/5xx) are rethrown as-is — an
+  online error is never masked by stale data. Bounds: entries older than
+  30 days are purged on write and at most 200 keys are kept (ties broken
+  by rowid so the oldest inserted is evicted first).
+- `useCachedQuery` — a `useQuery` wrapper exposing `cachedAt`/`isStale`;
+  wired into `useStatsSummary`, `useAccounts`, `useBudgets`, `useBranches`
+  and the transactions infinite list (page 1 only — deeper pages need
+  network). Screens show a French amber banner (« Hors ligne — données
+  locales du … ») via the new `StaleDataBanner` on the dashboard, the
+  transactions list and the map screen.
+- **Privacy boundary**: `clearSession` in the auth store now wipes the
+  read cache, covering logout, logout-all-devices and session expiry —
+  a shared device never serves one user's numbers to the next.
+- **Branch map** (`mobile/src/screens/branches/BranchMapScreen.tsx`, French
+  UI): the locator's results drawn on a map. The map is an inline-HTML
+  slippy map inside `react-native-webview` (already a dependency, until
+  now unused — zero new packages): OpenStreetMap raster tiles in Web
+  Mercator projection, drag-to-pan, +/- zoom (levels 6-16), colour-coded
+  pins (agences vs distributeurs) that post their id back via
+  `postMessage` to show the familiar detail card with distance and
+  open-in-maps. Reachable from the locator's new « Vue carte » button.
+  Branch results come from the cached `useBranches` query, so pins still
+  render offline (tiles need network — an honest limitation, stated in
+  the UI).
+- Global jest mock for `expo-sqlite` (in-memory, statement-matched) so the
+  real hooks run under test; unknown statements throw loudly.
+
+### Tests
+- `readCache.test.ts` — write-through, offline fallback, offline-no-cache
+  rethrow, server-error rethrow, session-end clearing, 200-key bound with
+  oldest-first eviction.
+- `BranchMapScreen.test.tsx` — locate gate, WebView html (OSM tiles + both
+  pins + coordinates), type filter, pin-selection detail card, offline
+  stale-cache path (pins from cache + banner).
+- `authStore.test.ts` — logout wipes the read cache (shared-device
+  privacy).
+
+### Known limitations (honest list)
+- Only page 1 of the transactions list is cached offline; deeper pages
+  and every mutation still require network (mutations via the outbox).
+- Cached payloads are served regardless of age (the banner shows the
+  fetch date); 30-day-old entries are merely purged from storage.
+- Map tiles require network; offline the canvas stays blank while pins
+  keep their positions. The branch catalog remains the sandbox demo data
+  (approximate city-centre coordinates), and the map has no
+  rotate/satellite modes (zoom limited to levels 6-16).
+- `react-native-webview` renders the map; on platforms without a WebView
+  engine the screen degrades to the placeholder/error states.
+
 ## [Phase 4] — 2026-12-06 — ML insights: auto-labeling, anomaly detection, recommendations
 
 ### Added
