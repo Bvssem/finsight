@@ -1,8 +1,10 @@
 """Journal entry repository (double-entry ledger, Sprint 7).
 
 Entries are immutable (append-only): corrections are made with reversing
-entries, never by updating history — so this repository has no update or
-delete path. All queries are scoped by ``user_id`` (IDOR protection).
+entries, never by rewriting history. The single update path is the Phase 6
+``mark_reversed`` link metadata (``reversed_by``) — accounting content
+(dates, lines, amounts) is never touched. All queries are scoped by
+``user_id`` (IDOR protection).
 """
 
 from __future__ import annotations
@@ -11,7 +13,7 @@ from datetime import datetime
 from typing import Any
 
 from bson import ObjectId
-from pymongo.results import InsertOneResult
+from pymongo.results import InsertOneResult, UpdateResult
 
 from app.repositories.base import BaseRepository
 
@@ -28,6 +30,30 @@ class JournalEntriesRepository(BaseRepository):
 
     def find_by_id_for_user(self, entry_id: ObjectId, user_id: ObjectId) -> dict[str, Any] | None:
         return self._collection.find_one({"_id": entry_id, "user_id": user_id})
+
+    def mark_reversed(
+        self, entry_id: ObjectId, user_id: ObjectId, reversal_id: ObjectId, now: datetime
+    ) -> bool:
+        """Atomically claim the right to reverse one entry (Phase 6).
+
+        The filter enforces the ledger rules — not already reversed, not a
+        reversal itself, same user — so a concurrent second caller matches
+        nothing. Only the link metadata and its bookkeeping fields change;
+        the accounting content is never rewritten.
+        """
+        result: UpdateResult = self._collection.update_one(
+            {
+                "_id": entry_id,
+                "user_id": user_id,
+                "reverses": {"$exists": False},
+                "reversed_by": {"$exists": False},
+            },
+            {
+                "$set": {"reversed_by": reversal_id, "updated_at": now},
+                "$inc": {"version": 1},
+            },
+        )
+        return result.matched_count == 1
 
     def list_for_user(
         self,
@@ -101,7 +127,9 @@ class JournalEntriesRepository(BaseRepository):
 
         Only lines carrying a ``vat_rate`` are aggregated. The month comes
         from the ENTRY date (VAT is declared on the invoice date), and
-        quarters are derived in the service layer.
+        quarters are derived in the service layer. ``base_signed`` and
+        ``vat_signed`` (Phase 6) carry the side sign so a reversing entry —
+        same amounts, opposite sides — subtracts instead of adding.
         """
         return list(
             self._collection.aggregate(
@@ -125,6 +153,20 @@ class JournalEntriesRepository(BaseRepository):
                             "vat": {"$sum": "$lines.vat_amount"},
                             "debit": {"$sum": "$lines.debit"},
                             "credit": {"$sum": "$lines.credit"},
+                            # Phase 6: signed sums — the side sign lets the
+                            # service net reversing entries (sides swapped)
+                            # instead of adding their VAT back.
+                            "base_signed": {
+                                "$sum": {"$subtract": ["$lines.credit", "$lines.debit"]}
+                            },
+                            "vat_signed": {
+                                "$sum": {
+                                    "$multiply": [
+                                        "$lines.vat_amount",
+                                        {"$cond": [{"$gt": ["$lines.credit", 0]}, 1, -1]},
+                                    ]
+                                }
+                            },
                         }
                     },
                 ]

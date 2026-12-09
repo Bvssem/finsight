@@ -1,8 +1,9 @@
 """Journal entry endpoints (all under /api/v1/journal-entries, JWT, Sprint 7).
 
 The ledger is append-only: entries can be created and read, never modified
-or deleted — accounting corrections are reversing entries. Every query is
-user-scoped.
+or deleted — accounting corrections are reversing entries (Phase 6 adds
+POST /<id>/reverse, which appends the mirror and only links the original).
+Every query is user-scoped.
 """
 
 from __future__ import annotations
@@ -106,3 +107,29 @@ def get_journal_entry(entry_id: str):
         user_id=ObjectId(get_jwt_identity()), entry_id=_object_id_or_422(entry_id)
     )
     return jsonify(result), 200
+
+
+@bp.post("/<entry_id>/reverse")
+@jwt_required()
+def reverse_journal_entry(entry_id: str):
+    """Append the mirror entry that nullifies an earlier one (extourne)
+    ---
+    tags: [Accounting]
+    security: [{bearerAuth: []}]
+    parameters:
+      - {in: path, name: entry_id, type: string, required: true}
+    responses:
+      201:
+        description: >
+            The stored mirror entry — sides swapped, amounts positive, dated
+            at the correction moment; carries ``reverses``.
+        schema: {$ref: '#/definitions/JournalEntryPublic'}
+      401: {description: unauthorized}
+      404: {description: not_found}
+      409: {description: journal_already_reversed / journal_is_reversal}
+      422: {description: invalid_id}
+    """
+    result = get_accounting_service().reverse_entry(
+        user_id=ObjectId(get_jwt_identity()), entry_id=_object_id_or_422(entry_id), request=request
+    )
+    return jsonify(result), 201
