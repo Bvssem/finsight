@@ -87,6 +87,8 @@ class JournalEntryPublic(BaseModel):
     total: str
     created_at: datetime
     version: int
+    reverses: str | None = None
+    reversed_by: str | None = None
 
 
 def journal_entry_public(
@@ -125,6 +127,8 @@ def journal_entry_public(
         total=format_amount(total),
         created_at=entry["created_at"],
         version=entry["version"],
+        reverses=str(entry["reverses"]) if entry.get("reverses") is not None else None,
+        reversed_by=str(entry["reversed_by"]) if entry.get("reversed_by") is not None else None,
     ).model_dump(mode="json")
 
 
@@ -273,3 +277,26 @@ class VatSummaryPublic(BaseModel):
     rates: list[VatRateLine]
     quarters: list[VatQuarterLine]
     totals: dict[str, str]
+
+
+class TrialBalanceLine(BaseModel):
+    """One chart account row of the trial balance (balance générale)."""
+
+    id: str
+    code: str
+    name: str
+    type: str
+    debit: str
+    credit: str
+
+
+class TrialBalancePublic(BaseModel):
+    """Trial balance as of a month end: every chart account, debit/credit sums."""
+
+    month: str
+    month_title: str
+    currency: str
+    period: dict[str, datetime]
+    items: list[TrialBalanceLine]
+    totals: dict[str, str]
+    balanced: bool
