@@ -701,6 +701,10 @@ export interface JournalEntry {
   total: string;
   createdAt: string;
   version: number;
+  /** Phase 6: id of the entry this one nullifies (set on a reversal). */
+  reverses?: string | null;
+  /** Phase 6: id of the mirror entry that nullified this one. */
+  reversedBy?: string | null;
 }
 
 export interface StatementLine {
@@ -758,6 +762,25 @@ export interface VatSummary {
   rates: VatRateLine[];
   quarters: VatQuarterLine[];
   totals: { collected: string; deductible: string; payable: string };
+}
+
+export interface TrialBalanceLine {
+  id: string;
+  code: string;
+  name: string;
+  type: string;
+  debit: string;
+  credit: string;
+}
+
+export interface TrialBalance {
+  month: string;
+  monthTitle: string;
+  currency: string;
+  period: { dateFrom: string; dateTo: string };
+  items: TrialBalanceLine[];
+  totals: { debit: string; credit: string };
+  balanced: boolean;
 }
 
 // --- Assets (Sprint 7) --------------------------------------------------------
@@ -855,7 +878,7 @@ export interface MlAnomaliesResult {
 }
 
 export type MlRecommendationKind =
-  "budget_overrun_risk" | "recurring_expense" | "budget_suggestion" | "savings_hint";
+  | "budget_overrun_risk" | "recurring_expense" | "budget_suggestion" | "savings_hint";
 
 /** One deterministic recommendation from GET /ml/recommendations. */
 export interface MlRecommendation {
