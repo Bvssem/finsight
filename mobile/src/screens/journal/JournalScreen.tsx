@@ -1,18 +1,22 @@
 /**
  * Journal screen (French UI): the immutable double-entry ledger — a guided
  * entry form (débit/credit accounts, optional Tunisian VAT) and the entry
- * list with every line spelled out.
+ * list with every line spelled out. Phase 6: an « Extourner » action on every
+ * reversible entry (badges on linked ones), « Charger plus » pagination and
+ * the offline banner.
  */
 import { useMemo, useState } from "react";
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from "react-native";
 import { Button } from "../../components/ui/Button";
 import { ErrorBanner } from "../../components/ui/ErrorBanner";
 import { Screen } from "../../components/ui/Screen";
+import { StaleDataBanner } from "../../components/ui/StaleDataBanner";
 import { TextField } from "../../components/ui/TextField";
 import {
   useCreateJournalEntry,
   useJournalEntries,
   useLedgerAccounts,
+  useReverseJournalEntry,
 } from "../../hooks/useAccounting";
 import { mapApiErrorToFrench } from "../../i18n/errors";
 import { t } from "../../i18n/fr";
@@ -35,9 +39,12 @@ export function JournalScreen() {
   const chartQuery = useLedgerAccounts();
   const entriesQuery = useJournalEntries();
   const chart: LedgerAccount[] = chartQuery.data ?? [];
-  const entries = entriesQuery.data?.items ?? [];
+  const entries = entriesQuery.data?.pages.flatMap((page) => page.items) ?? [];
 
   const createMutation = useCreateJournalEntry();
+  const reverseMutation = useReverseJournalEntry();
+  const [reverseError, setReverseError] = useState<string | null>(null);
+  const [reverseDone, setReverseDone] = useState<string | null>(null);
   const [date, setDate] = useState(todayFrDate());
   const [reference, setReference] = useState("");
   const [note, setNote] = useState("");
@@ -144,6 +151,17 @@ export function JournalScreen() {
     }
   };
 
+  const reverseEntry = async (entryId: string) => {
+    setReverseError(null);
+    setReverseDone(null);
+    try {
+      await reverseMutation.mutateAsync(entryId);
+      setReverseDone(t("journal.reverseDone"));
+    } catch {
+      setReverseError(mapApiErrorToFrench(reverseMutation.error));
+    }
+  };
+
   const accountChip = (
     account: LedgerAccount,
     selected: string | null,
@@ -176,6 +194,8 @@ export function JournalScreen() {
     <Screen scroll style={styles.screen}>
       <Text style={[styles.title, { color: colors.text }]}>{t("journal.title")}</Text>
       <Text style={[styles.subtitle, { color: colors.textMuted }]}>{t("journal.subtitle")}</Text>
+
+      <StaleDataBanner cachedAt={entriesQuery.cachedAt} />
 
       <Text style={[styles.section, { color: colors.primary }]}>{t("journal.newEntry")}</Text>
       <TextField
@@ -347,10 +367,42 @@ export function JournalScreen() {
                   {line.vatRate !== null ? ` · TVA ${line.vatRate} %` : ""}
                 </Text>
               ))}
+              {item.reversedBy != null ? (
+                <Text style={[styles.badge, { color: colors.textMuted }]}>
+                  {t("journal.reversedBadge")}
+                </Text>
+              ) : item.reverses != null ? (
+                <Text style={[styles.badge, { color: colors.warning }]}>
+                  {t("journal.reversalBadge")}
+                </Text>
+              ) : (
+                <Pressable
+                  onPress={() => void reverseEntry(item.id)}
+                  accessibilityRole="button"
+                  accessibilityLabel={t("journal.reverseAction")}
+                  style={[styles.reverseChip, { borderColor: colors.danger }]}
+                >
+                  <Text style={[styles.reverseText, { color: colors.danger }]}>
+                    {t("journal.reverseAction")}
+                  </Text>
+                </Pressable>
+              )}
             </View>
           )}
         />
       )}
+      {entriesQuery.hasNextPage ? (
+        <Button
+          title={t("journal.loadMore")}
+          onPress={() => void entriesQuery.fetchNextPage()}
+          loading={entriesQuery.isFetchingNextPage}
+          variant="secondary"
+        />
+      ) : null}
+      <ErrorBanner message={reverseError} />
+      {reverseDone !== null ? (
+        <Text style={[styles.success, { color: colors.success }]}>{reverseDone}</Text>
+      ) : null}
     </Screen>
   );
 }
@@ -377,4 +429,14 @@ const styles = StyleSheet.create({
   cardTitle: { flex: 1, fontSize: 15, fontWeight: "600" },
   cardTotal: { fontSize: 15, fontWeight: "700" },
   cardMeta: { fontSize: 12 },
+  badge: { fontSize: 11, fontWeight: "700", textTransform: "uppercase" },
+  reverseChip: {
+    alignSelf: "flex-start",
+    borderRadius: 999,
+    borderWidth: 1,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    marginTop: 2,
+  },
+  reverseText: { fontSize: 12, fontWeight: "600" },
 });
