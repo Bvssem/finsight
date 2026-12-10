@@ -1,7 +1,12 @@
 /** JournalScreen tests: chart chips, guided entry (with/without VAT), list. */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, userEvent, waitFor } from "@testing-library/react-native";
-import { createJournalEntry, fetchJournalEntries, fetchLedgerAccounts } from "../api/accounting";
+import {
+  createJournalEntry,
+  fetchJournalEntries,
+  fetchLedgerAccounts,
+  reverseJournalEntry,
+} from "../api/accounting";
 import type { JournalEntry, LedgerAccount } from "../api/types";
 import { JournalScreen } from "../screens/journal/JournalScreen";
 import { ThemeProvider } from "../theme/ThemeProvider";
@@ -10,15 +15,18 @@ jest.mock("../api/accounting", () => ({
   fetchLedgerAccounts: jest.fn(),
   createJournalEntry: jest.fn(),
   fetchJournalEntries: jest.fn(),
+  reverseJournalEntry: jest.fn(),
   fetchBalanceSheet: jest.fn(),
   fetchIncomeStatement: jest.fn(),
   fetchVatSummary: jest.fn(),
+  fetchTrialBalance: jest.fn(),
   downloadAccountingXlsx: jest.fn(),
 }));
 
 const mockedChart = jest.mocked(fetchLedgerAccounts);
 const mockedCreate = jest.mocked(createJournalEntry);
 const mockedEntries = jest.mocked(fetchJournalEntries);
+const mockedReverse = jest.mocked(reverseJournalEntry);
 
 function chart(): LedgerAccount[] {
   const accounts: [string, string, LedgerAccount["type"]][] = [
@@ -195,5 +203,56 @@ describe("JournalScreen", () => {
       ).toBeOnTheScreen();
     });
     expect(mockedCreate).not.toHaveBeenCalled();
+  });
+
+  it("reverses an entry from its history card", async () => {
+    mockedEntries.mockResolvedValue({ items: [entry()], total: 1, totalPages: 1 });
+    mockedReverse.mockResolvedValue(entry());
+    const user = userEvent.setup();
+    const screen = await renderScreen();
+
+    await waitFor(() => {
+      expect(screen.getByText(/OUV-1/)).toBeOnTheScreen();
+    });
+    await user.press(screen.getByRole("button", { name: "Extourner" }));
+    await waitFor(() => {
+      expect(mockedReverse).toHaveBeenCalledWith("entry-1");
+    });
+    await waitFor(() => {
+      expect(screen.getByText("Écriture extournée.")).toBeOnTheScreen();
+    });
+  });
+
+  it("shows badges instead of the action on linked entries", async () => {
+    const reversed = { ...entry(), id: "entry-2", reversedBy: "entry-3" };
+    const mirror = { ...entry(), id: "entry-3", reverses: "entry-2", reference: null };
+    mockedEntries.mockResolvedValue({ items: [mirror, reversed], total: 2, totalPages: 1 });
+    const screen = await renderScreen();
+
+    await waitFor(() => {
+      expect(screen.getByText("Extournée")).toBeOnTheScreen();
+    });
+    expect(screen.getByText("Extourne")).toBeOnTheScreen();
+    expect(screen.queryByRole("button", { name: "Extourner" })).toBeNull();
+  });
+
+  it("loads the next page with Charger plus", async () => {
+    const second = { ...entry(), id: "entry-2", reference: "OUV-2" };
+    mockedEntries
+      .mockResolvedValueOnce({ items: [entry()], total: 2, totalPages: 2 })
+      .mockResolvedValue({ items: [second], total: 2, totalPages: 2 });
+    const user = userEvent.setup();
+    const screen = await renderScreen();
+
+    await waitFor(() => {
+      expect(screen.getByText(/OUV-1/)).toBeOnTheScreen();
+    });
+    await user.press(screen.getByRole("button", { name: "Charger plus" }));
+    await waitFor(() => {
+      expect(mockedEntries).toHaveBeenCalledWith(2);
+    });
+    await waitFor(() => {
+      expect(screen.getByText(/OUV-2/)).toBeOnTheScreen();
+    });
   });
 });
