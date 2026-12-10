@@ -1,12 +1,16 @@
-"""Accounting service (Sprint 7): double-entry journal and statements.
+"""Accounting service (Sprint 7 + Phase 6): double-entry journal and statements.
 
 The ledger is append-only: entries are validated (2..N lines, each line
 exactly one positive side, debits == credits) and can never be updated or
-deleted — corrections are reversing entries, as in real bookkeeping. The
-balance sheet, income statement and VAT summary are always recomputed from
-the journal, so every statement agrees with the entries. Amounts are
-Decimal128 end to end; VAT follows Tunisian rates (7/13/19 %) with a
-quarterly declaration grid.
+deleted — corrections are reversing entries, as in real bookkeeping.
+Phase 6 adds the extourne (``reverse_entry``): the mirror entry keeps every
+amount positive and swaps the sides, dated at the correction moment; the
+original only gains a ``reversed_by`` link, its content is never rewritten.
+The balance sheet, income statement, trial balance and VAT summary are
+always recomputed from the journal, so every statement agrees with the
+entries. Amounts are Decimal128 end to end; VAT follows Tunisian rates
+(7/13/19 %) with a quarterly declaration grid, and reversing entries net
+their VAT through the signed aggregation.
 """
 
 from __future__ import annotations
@@ -33,6 +37,8 @@ from app.schemas.accounting import (
     IncomeStatementPublic,
     JournalCreate,
     StatementLine,
+    TrialBalanceLine,
+    TrialBalancePublic,
     VatQuarterLine,
     VatRateLine,
     VatSummaryPublic,
@@ -47,6 +53,15 @@ ZERO = Decimal("0.000")
 
 #: Type-to-normal-side mapping: which side makes the balance positive.
 _CREDIT_NORMAL = ("liability", "equity", "income")
+
+#: French labels for the chart account types (trial-balance workbook).
+_TYPE_FR = {
+    "asset": "actif",
+    "liability": "passif",
+    "equity": "capitaux",
+    "income": "produits",
+    "expense": "charges",
+}
 
 _HEADER_FILL = PatternFill("solid", fgColor="1E3A8A")
 _HEADER_FONT = Font(bold=True, color="FFFFFF")
@@ -208,6 +223,81 @@ class AccountingService:
         accounts_by_id = self._accounts.find_by_ids_for_user(user_id, account_ids)
         return journal_entry_public(entry, accounts_by_id)
 
+    def reverse_entry(
+        self, *, user_id: ObjectId, entry_id: ObjectId, request: Request
+    ) -> dict[str, Any]:
+        """Append the mirror entry that nullifies an earlier one (extourne).
+
+        The mirror keeps every amount positive and swaps the sides, so the
+        "exactly one positive side" invariant holds; it is dated at the
+        correction moment (never backdated). The original keeps its lines
+        forever and only gains a ``reversed_by`` link; the mirror carries
+        ``reverses``.
+        """
+        original = self._journal.find_by_id_for_user(entry_id, user_id)
+        if original is None:
+            raise ApiError(404, ErrorCode.NOT_FOUND, "Journal entry not found.")
+        if original.get("reverses") is not None:
+            raise ApiError(409, ErrorCode.JOURNAL_IS_REVERSAL, "A reversal cannot be reversed.")
+        if original.get("reversed_by") is not None:
+            raise ApiError(
+                409, ErrorCode.JOURNAL_ALREADY_REVERSED, "The entry is already reversed."
+            )
+
+        now = utcnow()
+        reversal_id = ObjectId()
+        # Claim first (atomic filter: not already reversed, not a reversal,
+        # same user); a concurrent second caller matches nothing. If the
+        # insert below then fails, the claim stands — documented honest
+        # limitation, same sequential-cascade class as Phase 2.
+        if not self._journal.mark_reversed(entry_id, user_id, reversal_id, now):
+            raise ApiError(
+                409, ErrorCode.JOURNAL_ALREADY_REVERSED, "The entry is already reversed."
+            )
+
+        total_debit = ZERO
+        lines: list[dict[str, Any]] = []
+        for line in original["lines"]:
+            # Swap the sides; the stored Decimal128 values stay untouched
+            # (and stay positive), so the one-positive-side invariant holds.
+            mirror_debit = line["credit"]
+            mirror_credit = line["debit"]
+            total_debit += from_decimal128(mirror_debit)
+            lines.append(
+                {
+                    "account_id": line["account_id"],
+                    "label": line.get("label"),
+                    "debit": mirror_debit,
+                    "credit": mirror_credit,
+                    "vat_rate": line.get("vat_rate"),
+                    "vat_amount": line.get("vat_amount"),
+                }
+            )
+        entry = {
+            "_id": reversal_id,
+            "user_id": user_id,
+            "date": now,
+            "reference": original.get("reference"),
+            "note": original.get("note"),
+            "lines": lines,
+            "reverses": entry_id,
+            "created_at": now,
+            "updated_at": now,
+            "version": 1,
+        }
+        inserted = self._journal.insert(entry)
+        self._audit.log(
+            AuditAction.JOURNAL_REVERSE,
+            user_id=user_id,
+            request=request,
+            entry_id=str(entry_id),
+            reversal_id=str(reversal_id),
+            total=format_amount(total_debit),
+        )
+        account_ids = [line["account_id"] for line in inserted["lines"]]
+        accounts_by_id = self._accounts.find_by_ids_for_user(user_id, account_ids)
+        return journal_entry_public(inserted, accounts_by_id)
+
     # ------------------------------------------------------------- statements
 
     def _account_balances(
@@ -356,19 +446,20 @@ class AccountingService:
                 continue
             rate = row["_id"]["rate"]
             quarter = (row["_id"]["month"] - 1) // 3 + 1
-            vat = from_decimal128(row["vat"])
-            debit = from_decimal128(row["debit"])
-            credit = from_decimal128(row["credit"])
+            # Phase 6: signed sums — a reversing entry (sides swapped) nets
+            # its VAT in the quarter of its own date, not the original's.
+            base_signed = from_decimal128(row["base_signed"])
+            vat_signed = from_decimal128(row["vat_signed"])
             if rate not in rate_totals:  # pragma: no cover - validator enforces rates
                 continue
             if account["type"] == "income":
-                rate_totals[rate]["base_collected"] += credit
-                rate_totals[rate]["vat_collected"] += vat
-                quarter_totals[quarter]["collected"] += vat
+                rate_totals[rate]["base_collected"] += base_signed
+                rate_totals[rate]["vat_collected"] += vat_signed
+                quarter_totals[quarter]["collected"] += vat_signed
             else:
-                rate_totals[rate]["base_deductible"] += debit
-                rate_totals[rate]["vat_deductible"] += vat
-                quarter_totals[quarter]["deductible"] += vat
+                rate_totals[rate]["base_deductible"] -= base_signed
+                rate_totals[rate]["vat_deductible"] -= vat_signed
+                quarter_totals[quarter]["deductible"] -= vat_signed
 
         rates = [
             VatRateLine(
@@ -405,6 +496,41 @@ class AccountingService:
                 "deductible": format_amount(total_deductible),
                 "payable": format_amount(total_collected - total_deductible),
             },
+        ).model_dump(mode="json")
+
+    def trial_balance(self, *, user_id: ObjectId, month: str) -> dict[str, Any]:
+        """Balance générale as of a month end: every chart account (code
+        order, zero rows included) with debit and credit sums."""
+        date_from, date_to = month_bounds(month)
+        raw = self._journal.balances_by_account(user_id, None, date_to)
+        sums = {str(row["_id"]): row for row in raw}
+        items: list[TrialBalanceLine] = []
+        total_debit = ZERO
+        total_credit = ZERO
+        for account in self._accounts.list_for_user(user_id):
+            row = sums.get(str(account["_id"]))
+            debit = from_decimal128(row["debit"]) if row else ZERO
+            credit = from_decimal128(row["credit"]) if row else ZERO
+            total_debit += debit
+            total_credit += credit
+            items.append(
+                TrialBalanceLine(
+                    id=str(account["_id"]),
+                    code=account["code"],
+                    name=account["name"],
+                    type=account["type"],
+                    debit=format_amount(debit),
+                    credit=format_amount(credit),
+                )
+            )
+        return TrialBalancePublic(
+            month=month,
+            month_title=month_title_fr(month),
+            currency="TND",
+            period={"date_from": date_from, "date_to": date_to},
+            items=items,
+            totals={"debit": format_amount(total_debit), "credit": format_amount(total_credit)},
+            balanced=total_debit == total_credit,
         ).model_dump(mode="json")
 
     # ------------------------------------------------------------- xlsx exports
@@ -595,6 +721,47 @@ class AccountingService:
             request=request,
             statement="vat",
             year=year,
+            format="xlsx",
+        )
+        return self._xlsx_bytes(wb)
+
+    def trial_balance_xlsx(
+        self, *, user_id: ObjectId, month: str, request: Request | None = None
+    ) -> bytes:
+        """The trial balance as an Excel workbook (French labels)."""
+        sheet = self.trial_balance(user_id=user_id, month=month)
+        wb = Workbook()
+        ws = wb.worksheets[0]  # the default sheet ("active" is Optional in the stubs)
+        ws.title = "Balance générale"
+        ws["A1"] = f"Balance générale — {sheet['month_title']}"
+        ws["A1"].font = Font(bold=True, size=14)
+        ws["A2"] = "FinSight · montants en TND"
+        ws["A2"].font = Font(italic=True, color="808080")
+
+        self._header(ws, 4, ["CODE", "COMPTE", "TYPE", "DÉBIT", "CRÉDIT"], [10, 34, 12, 16, 16])
+        row = 5
+        for line in sheet["items"]:
+            ws.cell(row=row, column=1, value=line["code"])
+            ws.cell(row=row, column=2, value=line["name"])
+            ws.cell(row=row, column=3, value=_TYPE_FR.get(line["type"], line["type"]))
+            for column, key in enumerate(("debit", "credit"), start=4):
+                cell = ws.cell(row=row, column=column, value=line[key])
+                cell.number_format = "#,##0.000"
+                cell.alignment = _RIGHT
+            row += 1
+        ws.cell(row=row, column=1, value="Totaux").font = _TOTAL_FONT
+        for column, key in enumerate(("debit", "credit"), start=4):
+            cell = ws.cell(row=row, column=column, value=sheet["totals"][key])
+            cell.font = _TOTAL_FONT
+            cell.number_format = "#,##0.000"
+            cell.alignment = _RIGHT
+
+        self._audit.log(
+            AuditAction.ACCOUNTING_EXPORT,
+            user_id=user_id,
+            request=request,
+            statement="trial_balance",
+            month=month,
             format="xlsx",
         )
         return self._xlsx_bytes(wb)
