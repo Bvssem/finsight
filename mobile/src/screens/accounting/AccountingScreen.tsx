@@ -1,16 +1,20 @@
 /**
  * Accounting screen (French UI): year navigator with the income statement,
- * the balance sheet and the quarterly VAT grid, plus the three Excel exports.
+ * the balance sheet and the quarterly VAT grid, plus the Excel exports.
+ * Phase 6: the trial balance (balance générale) section + its export, and
+ * the offline banner.
  */
 import { useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 import { Button } from "../../components/ui/Button";
 import { ErrorBanner } from "../../components/ui/ErrorBanner";
 import { Screen } from "../../components/ui/Screen";
+import { StaleDataBanner } from "../../components/ui/StaleDataBanner";
 import {
   useBalanceSheet,
   useExportAccountingXlsx,
   useIncomeStatement,
+  useTrialBalance,
   useVatSummary,
 } from "../../hooks/useAccounting";
 import { mapApiErrorToFrench } from "../../i18n/errors";
@@ -29,19 +33,20 @@ export function AccountingScreen() {
   const incomeQuery = useIncomeStatement(year);
   const balanceQuery = useBalanceSheet(bilanMonth);
   const vatQuery = useVatSummary(year);
+  const trialQuery = useTrialBalance(bilanMonth);
 
   const exportMutation = useExportAccountingXlsx();
   const [exportError, setExportError] = useState<string | null>(null);
   const [exportDone, setExportDone] = useState<string | null>(null);
 
-  const exportXlsx = async (kind: "bilan" | "resultat" | "tva") => {
+  const exportXlsx = async (kind: "bilan" | "resultat" | "tva" | "balance") => {
     setExportError(null);
     setExportDone(null);
     try {
       const filename = await exportMutation.mutateAsync({
         kind,
         year,
-        month: kind === "bilan" ? bilanMonth : undefined,
+        month: kind === "bilan" || kind === "balance" ? bilanMonth : undefined,
       });
       setExportDone(t("accounting.exportDone").replace("{filename}", filename));
     } catch {
@@ -56,6 +61,16 @@ export function AccountingScreen() {
     <Screen scroll style={styles.screen}>
       <Text style={[styles.title, { color: colors.text }]}>{t("accounting.title")}</Text>
       <Text style={[styles.subtitle, { color: colors.textMuted }]}>{t("accounting.subtitle")}</Text>
+
+      <StaleDataBanner
+        cachedAt={
+          incomeQuery.cachedAt ??
+          balanceQuery.cachedAt ??
+          vatQuery.cachedAt ??
+          trialQuery.cachedAt ??
+          null
+        }
+      />
 
       <View style={styles.yearRow}>
         <Pressable
@@ -78,7 +93,10 @@ export function AccountingScreen() {
         </Pressable>
       </View>
 
-      {incomeQuery.isPending || balanceQuery.isPending || vatQuery.isPending ? (
+      {incomeQuery.isPending ||
+      balanceQuery.isPending ||
+      vatQuery.isPending ||
+      trialQuery.isPending ? (
         <View style={styles.center}>
           <ActivityIndicator color={colors.primary} />
         </View>
@@ -148,6 +166,38 @@ export function AccountingScreen() {
           </View>
 
           <Text style={[styles.section, { color: colors.primary }]}>
+            {t("accounting.trialBalanceSection")}
+          </Text>
+          <View style={[styles.card, { backgroundColor: colors.surface }]}>
+            <View style={styles.resultRow}>
+              <Text style={[styles.cardLabel, { color: colors.textMuted }]}>
+                {t("accounting.totalDebit")}
+              </Text>
+              <Text style={[styles.cardValue, { color: colors.text }]}>
+                {formatTnd(trialQuery.data?.totals.debit ?? "0.000")}
+              </Text>
+            </View>
+            <View style={styles.resultRow}>
+              <Text style={[styles.cardLabel, { color: colors.textMuted }]}>
+                {t("accounting.totalCredit")}
+              </Text>
+              <Text style={[styles.cardValue, { color: colors.text }]}>
+                {formatTnd(trialQuery.data?.totals.credit ?? "0.000")}
+              </Text>
+            </View>
+            <Text
+              style={[
+                styles.balancedBadge,
+                { color: trialQuery.data?.balanced ? colors.success : colors.danger },
+              ]}
+            >
+              {trialQuery.data?.balanced
+                ? t("accounting.trialBalanced")
+                : t("accounting.unbalanced")}
+            </Text>
+          </View>
+
+          <Text style={[styles.section, { color: colors.primary }]}>
             {t("accounting.vatSection")}
           </Text>
           {(vatQuery.data?.quarters ?? []).map((quarter) => (
@@ -193,6 +243,12 @@ export function AccountingScreen() {
             title={t("accounting.exportVat")}
             onPress={() => void exportXlsx("tva")}
             loading={exportMutation.isPending && exportMutation.variables?.kind === "tva"}
+            variant="secondary"
+          />
+          <Button
+            title={t("accounting.exportTrialBalance")}
+            onPress={() => void exportXlsx("balance")}
+            loading={exportMutation.isPending && exportMutation.variables?.kind === "balance"}
             variant="secondary"
           />
           <ErrorBanner message={exportError} />
