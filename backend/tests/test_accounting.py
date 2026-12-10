@@ -517,6 +517,7 @@ class TestXlsxExports:
         assert client.get("/api/v1/accounting/balance-sheet.xlsx").status_code == 401
         assert client.get("/api/v1/accounting/income-statement.xlsx").status_code == 401
         assert client.get("/api/v1/accounting/vat.xlsx").status_code == 401
+        assert client.get("/api/v1/accounting/trial-balance.xlsx").status_code == 401
 
 
 class TestAuditTrail:
@@ -532,3 +533,229 @@ class TestAuditTrail:
         actions = {entry["action"] for entry in db.audit_logs.find()}
         assert "journal.create" in actions
         assert "accounting.export" in actions
+
+
+class TestJournalReverse:
+    def _sale_id(self, client: FlaskClient, headers: dict[str, str]) -> str:
+        """The id of the seeded 19 % sale (March 20)."""
+        items = client.get("/api/v1/journal-entries", headers=headers).get_json()["items"]
+        for item in items:
+            if any(line.get("vat_rate") == 19 for line in item["lines"]):
+                return item["id"]
+        raise AssertionError("seeded sale not found")
+
+    def test_reversal_mirrors_and_links(self, client: FlaskClient, auth_headers: dict[str, str]):
+        _seed_book(client, auth_headers)
+        entry_id = self._sale_id(client, auth_headers)
+        original = client.get(
+            f"/api/v1/journal-entries/{entry_id}", headers=auth_headers
+        ).get_json()
+
+        response = client.post(f"/api/v1/journal-entries/{entry_id}/reverse", headers=auth_headers)
+        assert response.status_code == 201, response.get_json()
+        mirror = response.get_json()
+
+        # The mirror carries the link and the swapped sides (amounts positive).
+        assert mirror["reverses"] == entry_id
+        assert mirror["reversed_by"] is None
+        assert mirror["date"] >= original["date"]  # correction moment, never backdated
+        assert mirror["total"] == original["total"] == "119.000"
+        assert mirror["reference"] == original["reference"]
+        by_code = {line["code"]: line for line in mirror["lines"]}
+        assert by_code["532"]["debit"] == "0.000" and by_code["532"]["credit"] == "119.000"
+        assert by_code["706"]["debit"] == "100.000" and by_code["706"]["credit"] == "0.000"
+        assert by_code["706"]["vat_rate"] == 19 and by_code["706"]["vat_amount"] == "19.000"
+        assert by_code["436"]["debit"] == "19.000" and by_code["436"]["credit"] == "0.000"
+
+        # The original gained the backward link; its content is untouched.
+        refetched = client.get(
+            f"/api/v1/journal-entries/{entry_id}", headers=auth_headers
+        ).get_json()
+        assert refetched["reversed_by"] == mirror["id"]
+        assert refetched["reverses"] is None
+        assert refetched["lines"] == original["lines"]
+        assert refetched["version"] == original["version"] + 1
+
+        from pymongo import MongoClient
+
+        db = MongoClient("mongodb://127.0.0.1:27017").finsight_test
+        actions = {entry["action"] for entry in db.audit_logs.find()}
+        assert "journal.reverse" in actions
+
+    def test_double_reversal_409(self, client: FlaskClient, auth_headers: dict[str, str]):
+        _seed_book(client, auth_headers)
+        entry_id = self._sale_id(client, auth_headers)
+        first = client.post(f"/api/v1/journal-entries/{entry_id}/reverse", headers=auth_headers)
+        assert first.status_code == 201
+        second = client.post(f"/api/v1/journal-entries/{entry_id}/reverse", headers=auth_headers)
+        assert second.status_code == 409
+        assert second.get_json()["error"]["code"] == "journal_already_reversed"
+
+    def test_reversal_of_reversal_409(self, client: FlaskClient, auth_headers: dict[str, str]):
+        _seed_book(client, auth_headers)
+        entry_id = self._sale_id(client, auth_headers)
+        mirror = client.post(
+            f"/api/v1/journal-entries/{entry_id}/reverse", headers=auth_headers
+        ).get_json()
+        response = client.post(
+            f"/api/v1/journal-entries/{mirror['id']}/reverse", headers=auth_headers
+        )
+        assert response.status_code == 409
+        assert response.get_json()["error"]["code"] == "journal_is_reversal"
+
+    def test_idor_unknown_and_malformed_id(
+        self,
+        client: FlaskClient,
+        auth_headers: dict[str, str],
+        second_user_headers: dict[str, str],
+    ):
+        _seed_book(client, auth_headers)
+        entry_id = self._sale_id(client, auth_headers)
+        foreign = client.post(
+            f"/api/v1/journal-entries/{entry_id}/reverse", headers=second_user_headers
+        )
+        assert foreign.status_code == 404
+        unknown = client.post(
+            "/api/v1/journal-entries/64b64f2f9e3f1a2b3c4d5e6f/reverse", headers=auth_headers
+        )
+        assert unknown.status_code == 404
+        malformed = client.post("/api/v1/journal-entries/zzz/reverse", headers=auth_headers)
+        assert malformed.status_code == 422
+        assert malformed.get_json()["error"]["code"] == "invalid_id"
+
+    def test_requires_auth(self, client: FlaskClient):
+        assert (
+            client.post("/api/v1/journal-entries/64b64f2f9e3f1a2b3c4d5e6f/reverse").status_code
+            == 401
+        )
+
+    def test_reversal_nets_the_balance_sheet(
+        self, client: FlaskClient, auth_headers: dict[str, str]
+    ):
+        _seed_book(client, auth_headers)
+        entry_id = self._sale_id(client, auth_headers)
+        assert (
+            client.post(
+                f"/api/v1/journal-entries/{entry_id}/reverse", headers=auth_headers
+            ).status_code
+            == 201
+        )
+        now = datetime.now(UTC)
+        month = f"{now.year:04d}-{now.month:02d}"
+        after = client.get(
+            "/api/v1/accounting/balance-sheet", query_string={"month": month}, headers=auth_headers
+        ).get_json()
+        # The sale + its mirror net to zero from the correction date on.
+        assert after["assets"] == [{"code": "532", "name": "Banques", "balance": "1000.000"}]
+        assert after["result"] == {"income": "0.000", "expenses": "200.000", "net": "-200.000"}
+        by_code = {line["code"]: line for line in after["liabilities"]}
+        assert by_code["436"]["balance"] == "-26.000"
+        assert after["balanced"] is True
+
+    def test_reversal_nets_vat_through_the_signed_aggregation(
+        self, client: FlaskClient, auth_headers: dict[str, str]
+    ):
+        _seed_book(client, auth_headers)
+        entry_id = self._sale_id(client, auth_headers)
+        assert (
+            client.post(
+                f"/api/v1/journal-entries/{entry_id}/reverse", headers=auth_headers
+            ).status_code
+            == 201
+        )
+        year = datetime.now(UTC).year
+        body = client.get(
+            "/api/v1/accounting/vat", query_string={"year": year}, headers=auth_headers
+        ).get_json()
+
+        by_rate = {line["rate"]: line for line in body["rates"]}
+        assert by_rate[19]["base_collected"] == "0.000"
+        assert by_rate[19]["vat_collected"] == "0.000"
+        assert by_rate[19]["base_deductible"] == "0.000"
+        assert by_rate[13]["base_deductible"] == "200.000"  # the purchase is untouched
+        assert by_rate[13]["vat_deductible"] == "26.000"
+        assert body["totals"] == {
+            "collected": "0.000",
+            "deductible": "26.000",
+            "payable": "-26.000",
+        }
+
+        # Quarter view: the mirror lands in the quarter of the correction
+        # date as negative collected VAT (the signed side rule).
+        by_quarter = {line["quarter"]: line for line in body["quarters"]}
+        current_quarter = (datetime.now(UTC).month - 1) // 3 + 1
+        if current_quarter == 1:
+            assert by_quarter[1]["collected"] == "0.000"
+        else:
+            assert by_quarter[1]["collected"] == "19.000"
+            assert by_quarter[current_quarter]["collected"] == "-19.000"
+            assert by_quarter[current_quarter]["payable"] == "-19.000"
+
+
+class TestTrialBalance:
+    def test_all_accounts_with_totals(self, client: FlaskClient, auth_headers: dict[str, str]):
+        _seed_book(client, auth_headers)
+        body = client.get(
+            "/api/v1/accounting/trial-balance",
+            query_string={"month": "2026-07"},
+            headers=auth_headers,
+        ).get_json()
+        assert len(body["items"]) == 13
+        codes = [item["code"] for item in body["items"]]
+        assert codes == sorted(codes)
+        by_code = {item["code"]: item for item in body["items"]}
+        assert by_code["532"]["debit"] == "1119.000"
+        assert by_code["532"]["credit"] == "0.000"
+        assert by_code["532"]["type"] == "asset"
+        assert by_code["401"]["credit"] == "226.000"
+        assert by_code["436"]["debit"] == "26.000"
+        assert by_code["436"]["credit"] == "19.000"
+        assert by_code["101"]["credit"] == "1000.000"
+        # Inactive chart accounts appear with zero rows.
+        assert by_code["75"]["debit"] == "0.000"
+        assert by_code["75"]["credit"] == "0.000"
+        assert body["totals"] == {"debit": "1345.000", "credit": "1345.000"}
+        assert body["balanced"] is True
+        assert body["month_title"] is not None
+
+    def test_month_window_default_and_validation(
+        self, client: FlaskClient, auth_headers: dict[str, str]
+    ):
+        _seed_book(client, auth_headers)
+        april = client.get(
+            "/api/v1/accounting/trial-balance",
+            query_string={"month": "2026-04"},
+            headers=auth_headers,
+        ).get_json()
+        by_code = {item["code"]: item for item in april["items"]}
+        assert by_code["601"]["debit"] == "0.000"  # the purchase is in May
+        assert april["totals"] == {"debit": "1119.000", "credit": "1119.000"}
+
+        default = client.get("/api/v1/accounting/trial-balance", headers=auth_headers)
+        assert default.status_code == 200
+        now = datetime.now(UTC)
+        assert default.get_json()["month"] == f"{now.year:04d}-{now.month:02d}"
+
+        assert (
+            client.get(
+                "/api/v1/accounting/trial-balance",
+                query_string={"month": "zz"},
+                headers=auth_headers,
+            ).status_code
+            == 422
+        )
+
+    def test_xlsx_export(self, client: FlaskClient, auth_headers: dict[str, str]):
+        _seed_book(client, auth_headers)
+        response = client.get(
+            "/api/v1/accounting/trial-balance.xlsx",
+            query_string={"month": "2026-07"},
+            headers=auth_headers,
+        )
+        assert response.status_code == 200
+        assert response.mimetype == XLSX_MIME
+        assert response.data[:2] == b"PK"
+        assert response.headers["Content-Disposition"] == (
+            'attachment; filename="balance-2026-07.xlsx"'
+        )
+        assert response.headers["Cache-Control"] == "private, no-store"
