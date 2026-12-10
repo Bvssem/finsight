@@ -5,6 +5,7 @@ import type {
   IncomeStatement,
   JournalEntry,
   LedgerAccount,
+  TrialBalance,
   VatSummary,
 } from "./types";
 
@@ -35,6 +36,8 @@ interface ApiJournalEntryDto {
   total: string;
   created_at: string;
   version: number;
+  reverses: string | null;
+  reversed_by: string | null;
 }
 
 export interface JournalLineInput {
@@ -65,6 +68,8 @@ function toJournalEntry(dto: ApiJournalEntryDto): JournalEntry {
     total: dto.total,
     createdAt: dto.created_at,
     version: dto.version,
+    reverses: dto.reverses ?? null,
+    reversedBy: dto.reversed_by ?? null,
   };
 }
 
@@ -95,6 +100,13 @@ export function createJournalEntry(
       vat_amount: line.vatAmount ?? null,
     })),
   }).then(toJournalEntry);
+}
+
+/** Phase 6: append the mirror entry that nullifies an earlier one (extourne). */
+export function reverseJournalEntry(entryId: string): Promise<JournalEntry> {
+  return apiPost<ApiJournalEntryDto>(`/api/v1/journal-entries/${entryId}/reverse`).then(
+    toJournalEntry,
+  );
 }
 
 /** List the user's journal entries, newest first. */
@@ -229,9 +241,42 @@ export function fetchVatSummary(year: number): Promise<VatSummary> {
   });
 }
 
-/** Download one of the three accounting Excel exports (raw bytes). */
+/** Trial balance (balance générale) as of a month end — every chart account. */
+export function fetchTrialBalance(month: string): Promise<TrialBalance> {
+  return apiGet<Record<string, unknown>>(`/api/v1/accounting/trial-balance?month=${month}`).then(
+    (dto) => {
+      const raw = dto as {
+        month: string;
+        month_title: string;
+        currency: string;
+        period: { date_from: string; date_to: string };
+        items: {
+          id: string;
+          code: string;
+          name: string;
+          type: string;
+          debit: string;
+          credit: string;
+        }[];
+        totals: { debit: string; credit: string };
+        balanced: boolean;
+      };
+      return {
+        month: raw.month,
+        monthTitle: raw.month_title,
+        currency: raw.currency,
+        period: { dateFrom: raw.period.date_from, dateTo: raw.period.date_to },
+        items: raw.items.map((line) => ({ ...line })),
+        totals: { ...raw.totals },
+        balanced: raw.balanced,
+      };
+    },
+  );
+}
+
+/** Download one of the accounting Excel exports (raw bytes). */
 export async function downloadAccountingXlsx(
-  kind: "bilan" | "resultat" | "tva",
+  kind: "bilan" | "resultat" | "tva" | "balance",
   year: number,
   month?: string,
 ): Promise<{ bytes: ArrayBuffer; filename: string }> {
@@ -240,7 +285,10 @@ export async function downloadAccountingXlsx(
       ? `/api/v1/accounting/balance-sheet.xlsx?month=${month ?? `${year}-12`}`
       : kind === "resultat"
         ? `/api/v1/accounting/income-statement.xlsx?year=${year}`
-        : `/api/v1/accounting/vat.xlsx?year=${year}`;
+        : kind === "tva"
+          ? `/api/v1/accounting/vat.xlsx?year=${year}`
+          : `/api/v1/accounting/trial-balance.xlsx?month=${month ?? `${year}-12`}`;
   const bytes = await apiGetBinary(path);
-  return { bytes, filename: `${kind}-${kind === "bilan" ? (month ?? `${year}-12`) : year}.xlsx` };
+  const stamp = kind === "bilan" || kind === "balance" ? (month ?? `${year}-12`) : String(year);
+  return { bytes, filename: `${kind}-${stamp}.xlsx` };
 }
