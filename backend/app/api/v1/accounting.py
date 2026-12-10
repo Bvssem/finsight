@@ -1,8 +1,9 @@
 """Accounting endpoints (all under /api/v1/accounting, JWT, Sprint 7).
 
-The chart of accounts is read-only (seeded at registration). Statements are
-recomputed from the immutable journal on every request; the .xlsx variants
-export the same numbers as Excel workbooks (audited).
+The chart of accounts is read-only (seeded at registration). Statements
+(balance sheet, income statement, VAT, trial balance) are recomputed from
+the immutable journal on every request; the .xlsx variants export the same
+numbers as Excel workbooks (audited).
 """
 
 from __future__ import annotations
@@ -215,5 +216,64 @@ def vat_xlsx():
         mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     )
     response.headers["Content-Disposition"] = f'attachment; filename="tva-{year}.xlsx"'
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
+
+
+@bp.get("/trial-balance")
+@jwt_required()
+def trial_balance():
+    """Balance générale as of a month end (every chart account)
+    ---
+    tags: [Accounting]
+    security: [{bearerAuth: []}]
+    parameters:
+      - {in: query, name: month, type: string, required: false, example: "2026-12",
+         description: "YYYY-MM; defaults to the current UTC month."}
+    responses:
+      200:
+        description: >
+            All chart accounts in code order (zero rows included) with debit
+            and credit sums; ``balanced`` is the debit == credit check.
+      401: {description: unauthorized}
+      422: {description: validation_error (bad month)}
+    """
+    query = MonthQuery.model_validate(request.args.to_dict())
+    from app.schemas.budgets import current_month
+
+    month = query.month or current_month()
+    result = get_accounting_service().trial_balance(
+        user_id=ObjectId(get_jwt_identity()), month=month
+    )
+    return jsonify(result), 200
+
+
+@bp.get("/trial-balance.xlsx")
+@jwt_required()
+def trial_balance_xlsx():
+    """The same trial balance as an Excel workbook
+    ---
+    tags: [Accounting]
+    security: [{bearerAuth: []}]
+    parameters:
+      - {in: query, name: month, type: string, required: false, example: "2026-12"}
+    produces: [application/vnd.openxmlformats-officedocument.spreadsheetml.sheet]
+    responses:
+      200: {description: The workbook bytes (attachment; see Content-Disposition).}
+      401: {description: unauthorized}
+      422: {description: validation_error (bad month)}
+    """
+    query = MonthQuery.model_validate(request.args.to_dict())
+    from app.schemas.budgets import current_month
+
+    month = query.month or current_month()
+    payload = get_accounting_service().trial_balance_xlsx(
+        user_id=ObjectId(get_jwt_identity()), month=month, request=request
+    )
+    response = Response(
+        payload,
+        mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
+    response.headers["Content-Disposition"] = f'attachment; filename="balance-{month}.xlsx"'
     response.headers["Cache-Control"] = "private, no-store"
     return response
