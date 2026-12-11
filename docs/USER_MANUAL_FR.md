@@ -29,7 +29,17 @@ FinSight est votre compagnon de finances personnelles et professionnelles : tran
 
 - **Reçus (OCR)** : photographiez un reçu ; FinSight extrait montant et date (traitement 100 % local), propose le rapprochement avec une transaction existante et archive le fichier.
 - **Rapports** : rapport mensuel de dépenses à l'écran, exportable en PDF.
-- **Comptabilité (professionnel)** : journal en partie double, bilan, compte de résultat, récapitulatif TVA (7/13/19 %), actifs et amortissements — exports Excel pour votre comptable.
+- **Comptabilité (professionnel)** : journal en partie double, bilan, compte de résultat, balance des comptes, récapitulatif TVA, actifs et amortissements — exports **Excel et PDF** pour votre comptable.
+
+## Comptabilité complète (nouveau)
+
+- **Écritures & extournes** : le journal reste immuable ; pour corriger une erreur, touchez « Extourner » sur une écriture — FinSight crée l'écriture miroir (débit ↔ crédit) et marque la paire (« Extournée » / « Extourne »). Une extourne ne peut être faite qu'une fois, et une extourne ne s'extourne pas.
+- **Par entité** : le sélecteur « Entité » (écran Comptabilité et Journal) filtre le bilan, le résultat, la TVA, la balance, la trésorerie et l'historique — « Toutes » affiche tout.
+- **Balance des comptes** : soldes cumulés (débit / crédit / solde) à la fin du mois, avec la vérification « total débit = total crédit » ; export Excel.
+- **Trésorerie & prévision** : flux nets mensuels des comptes de classe 5 (Caisse, Banques) sur les 6 derniers mois complets, soldes d'ouverture et de clôture, et une **prévision pour le mois en cours = moyenne arithmétique des flux nets** (méthode simple, affichée telle quelle — pas de saisonnalité).
+- **Générer les écritures depuis les transactions** : dans Comptabilité → « Génération depuis les transactions », choisissez le compte comptable de chaque catégorie (601 Achats, 706 Ventes…), puis « Générer les écritures ». Une écriture est créée par transaction mappée ; relancer ne recrée rien (idempotent). Les écritures générées portent le badge « Générée », l'entité du compte bancaire, et **sans détail de TVA** (les écritures avec TVA se saisissent à la main). Plafond : 500 transactions par appel.
+- **Taux de TVA configurables** : par défaut 7 / 13 / 19 % ; les taux s'adaptent à votre régime (1 à 8 taux entiers, via l'API `PUT /accounting/vat/rates`). Les nouvelles écritures sont validées contre vos taux ; la déclaration garde l'historique des anciens taux.
+- **TVA signée** : une extourne de vente déduit la TVA collectée **du trimestre de l'extourne** (comme un avoir réel) ; la déclaration peut donc montrer un trimestre négatif.
 
 ## Agences & distributeurs (nouveau)
 
