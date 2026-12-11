@@ -64,7 +64,7 @@ def _serialize(value: Any) -> Any:
     """BSON-safe conversion for the JSON export.
 
     ``ObjectId`` becomes its string form, ``datetime`` an ISO-8601 UTC
-timestamp, ``Decimal128`` a string with exactly 3 decimals (millimes,
+    timestamp, ``Decimal128`` a string with exactly 3 decimals (millimes,
     like every other money representation in the API).
     """
     if isinstance(value, ObjectId):

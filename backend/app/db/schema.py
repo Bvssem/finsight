@@ -321,6 +321,10 @@ JOURNAL_ENTRIES_VALIDATOR: dict[str, Any] = {
             "date": {"bsonType": "date"},
             "reference": {"bsonType": ["null", "string"], "maxLength": 40},
             "note": {"bsonType": ["null", "string"], "maxLength": 500},
+            # Phase 6 extournes: the mirror carries ``reversal_of``, the
+            # original gains ``reversed_by`` (two-way link, both optional).
+            "reversal_of": {"bsonType": "objectId"},
+            "reversed_by": {"bsonType": "objectId"},
             "lines": {
                 "bsonType": "array",
                 "minItems": 2,
@@ -435,6 +439,26 @@ BRANCHES_VALIDATOR: dict[str, Any] = {
     }
 }
 
+# Per-user configurable VAT rates (Phase 6): absent document means the
+# default Tunisian rates (:data:`app.constants.VAT_RATES`) apply.
+VAT_SETTINGS_VALIDATOR: dict[str, Any] = {
+    "$jsonSchema": {
+        "bsonType": "object",
+        "required": ["user_id", "rates", "created_at", "updated_at"],
+        "properties": {
+            "user_id": {"bsonType": "objectId"},
+            "rates": {
+                "bsonType": "array",
+                "minItems": 1,
+                "maxItems": 8,
+                "items": {"bsonType": "int", "minimum": 1, "maximum": 100},
+            },
+            "created_at": {"bsonType": "date"},
+            "updated_at": {"bsonType": "date"},
+        },
+    }
+}
+
 COLLECTION_VALIDATORS: dict[str, dict[str, Any]] = {
     "users": USERS_VALIDATOR,
     "refresh_tokens": REFRESH_TOKENS_VALIDATOR,
@@ -448,6 +472,7 @@ COLLECTION_VALIDATORS: dict[str, dict[str, Any]] = {
     "bank_links": BANK_LINKS_VALIDATOR,
     "ledger_accounts": LEDGER_ACCOUNTS_VALIDATOR,
     "journal_entries": JOURNAL_ENTRIES_VALIDATOR,
+    "vat_settings": VAT_SETTINGS_VALIDATOR,
     "assets": ASSETS_VALIDATOR,
     "notifications": NOTIFICATIONS_VALIDATOR,
     "notification_settings": NOTIFICATION_SETTINGS_VALIDATOR,
@@ -540,6 +565,9 @@ COLLECTION_INDEXES: dict[str, list[tuple[dict[str, int], dict[str, Any]]]] = {
     "journal_entries": [
         ({"user_id": 1, "date": -1, "_id": -1}, {"name": "ix_journal_user_date"}),
         ({"user_id": 1, "lines.account_id": 1}, {"name": "ix_journal_user_line_account"}),
+    ],
+    "vat_settings": [
+        ({"user_id": 1}, {"unique": True, "name": "ux_vat_settings_user"}),
     ],
     "assets": [
         ({"user_id": 1, "name": 1}, {"unique": True, "name": "ux_assets_user_name"}),
