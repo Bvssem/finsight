@@ -79,6 +79,31 @@ class TransactionsRepository(BaseRepository):
         )
         return documents, total
 
+    def list_for_generation(
+        self,
+        user_id: ObjectId,
+        *,
+        date_from: datetime | None = None,
+        date_to: datetime | None = None,
+        limit: int = 500,
+    ) -> list[dict[str, Any]]:
+        """Oldest-first transactions of the user, bounded (entry generation).
+
+        Used by POST /accounting/generate-entries; the caller caps the batch
+        so one request never writes an unbounded number of journal entries.
+        """
+        query: dict[str, Any] = {"user_id": user_id}
+        if date_from is not None or date_to is not None:
+            date_range: dict[str, datetime] = {}
+            if date_from is not None:
+                date_range["$gte"] = date_from
+            if date_to is not None:
+                date_range["$lte"] = date_to
+            query["date"] = date_range
+        return list(
+            self._collection.find(query).sort([("date", 1), ("_id", 1)]).limit(limit)
+        )
+
     def update_fields(
         self, transaction_id: ObjectId, user_id: ObjectId, fields: dict[str, Any]
     ) -> dict[str, Any] | None:

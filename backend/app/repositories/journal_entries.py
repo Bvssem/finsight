@@ -85,9 +85,7 @@ class JournalEntriesRepository(BaseRepository):
 
     def delete_by_id_for_user(self, entry_id: ObjectId, user_id: ObjectId) -> bool:
         """Remove one entry (compensation when a reversal loses its race)."""
-        result: DeleteResult = self._collection.delete_one(
-            {"_id": entry_id, "user_id": user_id}
-        )
+        result: DeleteResult = self._collection.delete_one({"_id": entry_id, "user_id": user_id})
         return result.deleted_count == 1
 
     # ------------------------------------------- generated entries (Phase 6)
@@ -180,9 +178,7 @@ class JournalEntriesRepository(BaseRepository):
                                 "rate": "$lines.vat_rate",
                                 "year": {"$year": "$date"},
                                 "month": {"$month": "$date"},
-                                "side": {
-                                    "$cond": [{"$gt": ["$lines.debit", 0]}, "D", "C"]
-                                },
+                                "side": {"$cond": [{"$gt": ["$lines.debit", 0]}, "D", "C"]},
                             },
                             "vat": {"$sum": "$lines.vat_amount"},
                             "debit": {"$sum": "$lines.debit"},
