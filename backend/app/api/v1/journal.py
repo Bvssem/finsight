@@ -1,8 +1,8 @@
 """Journal entry endpoints (all under /api/v1/journal-entries, JWT, Sprint 7).
 
 The ledger is append-only: entries can be created and read, never modified
-or deleted — accounting corrections are reversing entries. Every query is
-user-scoped.
+or deleted — accounting corrections are reversing entries (extournes,
+Phase 6: POST /<id>/reverse). Every query is user-scoped.
 """
 
 from __future__ import annotations
@@ -15,7 +15,11 @@ from app.api.dependencies import get_accounting_service
 from app.constants import ErrorCode
 from app.core.errors import ApiError
 from app.core.http import parse_json_body
-from app.schemas.accounting import JournalCreate, JournalListQuery
+from app.schemas.accounting import (
+    JournalCreate,
+    JournalListQuery,
+    ReversalCreate,
+)
 
 bp = Blueprint("journal", __name__, url_prefix="/journal-entries")
 
@@ -75,10 +79,14 @@ def list_journal_entries():
       422: {description: validation_error (bad dates / pagination)}
     """
     query = JournalListQuery.model_validate(request.args.to_dict())
-    result = get_accounting_service().list_entries(
-        user_id=ObjectId(get_jwt_identity()),
+    service = get_accounting_service()
+    user_id = ObjectId(get_jwt_identity())
+    entity_id = service.resolve_entity(user_id, query.entity_id) if query.entity_id else None
+    result = service.list_entries(
+        user_id=user_id,
         date_from=query.date_from,
         date_to=query.date_to,
+        entity_id=entity_id,
         page=query.page,
         page_size=query.page_size,
     )
@@ -106,3 +114,45 @@ def get_journal_entry(entry_id: str):
         user_id=ObjectId(get_jwt_identity()), entry_id=_object_id_or_422(entry_id)
     )
     return jsonify(result), 200
+
+
+@bp.post("/<entry_id>/reverse")
+@jwt_required()
+def reverse_journal_entry(entry_id: str):
+    """Reverse (extourne) one journal entry with a mirrored entry
+    ---
+    tags: [Accounting]
+    security: [{bearerAuth: []}]
+    consumes: [application/json]
+    parameters:
+      - {in: path, name: entry_id, type: string, required: true}
+      - in: body
+        name: options
+        required: false
+        schema:
+          type: object
+          properties:
+            date: {type: string, example: "2026-12-11T00:00:00Z",
+                   description: "Defaults to today."}
+            reference: {type: string, maxLength: 40}
+            note: {type: string, maxLength: 500}
+    responses:
+      201:
+        description: >
+          The created reversal (mirrored lines, same entity, linked via
+          reversal_of / reversed_by).
+      401: {description: unauthorized}
+      404: {description: not_found}
+      409: {description: journal_already_reversed / journal_is_reversal}
+      422: {description: invalid_id / validation_error}
+    """
+    payload: ReversalCreate | None = None
+    if request.is_json:
+        payload = parse_json_body(ReversalCreate)
+    result = get_accounting_service().reverse_entry(
+        user_id=ObjectId(get_jwt_identity()),
+        entry_id=_object_id_or_422(entry_id),
+        payload=payload,
+        request=request,
+    )
+    return jsonify(result), 201

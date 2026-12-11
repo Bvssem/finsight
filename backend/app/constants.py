@@ -66,6 +66,10 @@ class AuditAction(StrEnum):
     ASSET_CREATE = "asset.create"
     ASSET_DELETE = "asset.delete"
     ACCOUNTING_EXPORT = "accounting.export"
+    # Accounting completion (Phase 6)
+    JOURNAL_REVERSE = "journal.reverse"
+    ACCOUNTING_GENERATE = "accounting.generate"
+    VAT_RATES_UPDATE = "vat_rates.update"
     # Offline sync (Sprint 8)
     SYNC_PUSH = "sync.push"
     ROLE_CHANGE = "admin.role_change"
@@ -155,6 +159,11 @@ class ErrorCode:
     ASSET_VALUE_INVALID = "asset_value_invalid"
     ASSET_YEARS_INVALID = "asset_years_invalid"
     YEAR_INVALID = "year_invalid"
+    # Accounting completion (Phase 6)
+    JOURNAL_ALREADY_REVERSED = "journal_already_reversed"
+    JOURNAL_IS_REVERSAL = "journal_is_reversal"
+    VAT_RATES_INVALID = "vat_rates_invalid"
+    MAPPING_TYPE_MISMATCH = "mapping_type_mismatch"
     # Offline sync / admin console (Sprint 8)
     SELF_MODIFICATION_FORBIDDEN = "self_modification_forbidden"
 
@@ -223,6 +232,20 @@ DEFAULT_LEDGER_ACCOUNTS: tuple[tuple[str, str, str], ...] = (
     ("661", "Charges d'intérêts", "expense"),
     ("681", "Dotations aux amortissements", "expense"),
 )
+
+# Accounting completion (Phase 6).
+
+#: Cash-flow report: months of complete history analysed (query ?months=).
+CASHFLOW_MONTHS_MIN = 1
+CASHFLOW_MONTHS_MAX = 12
+CASHFLOW_MONTHS_DEFAULT = 6
+#: Ledger-account codes treated as cash (class 5 — trésorerie) for the
+#: cash-flow report and as default counterparts when generating entries
+#: from transactions. The chart is immutable and always seeded with these.
+CASH_LEDGER_CODE = "531"
+BANK_LEDGER_CODE = "532"
+#: Maximum transactions converted per POST /accounting/generate-entries call.
+GENERATE_MAX_TRANSACTIONS = 500
 
 # ------------------------------------------------------------------ Sprint 8
 
