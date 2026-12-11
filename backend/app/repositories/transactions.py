@@ -100,9 +100,7 @@ class TransactionsRepository(BaseRepository):
             if date_to is not None:
                 date_range["$lte"] = date_to
             query["date"] = date_range
-        return list(
-            self._collection.find(query).sort([("date", 1), ("_id", 1)]).limit(limit)
-        )
+        return list(self._collection.find(query).sort([("date", 1), ("_id", 1)]).limit(limit))
 
     def update_fields(
         self, transaction_id: ObjectId, user_id: ObjectId, fields: dict[str, Any]
