@@ -697,8 +697,12 @@ export interface JournalEntry {
   date: string;
   reference: string | null;
   note: string | null;
+  entityId: string | null;
   lines: JournalLine[];
   total: string;
+  reversalOf: string | null;
+  reversedBy: string | null;
+  transactionId: string | null;
   createdAt: string;
   version: number;
 }
@@ -758,6 +762,57 @@ export interface VatSummary {
   rates: VatRateLine[];
   quarters: VatQuarterLine[];
   totals: { collected: string; deductible: string; payable: string };
+}
+
+// --- Phase 6 (accounting completion) ----------------------------------------
+
+/** One account row of the trial balance (balance des comptes). */
+export interface TrialBalanceLine {
+  code: string;
+  name: string;
+  type: LedgerAccountType;
+  debit: string;
+  credit: string;
+  balance: string;
+}
+
+export interface TrialBalance {
+  month: string;
+  monthTitle: string;
+  currency: string;
+  period: { dateFrom: string; dateTo: string };
+  items: TrialBalanceLine[];
+  totals: { debit: string; credit: string };
+  balanced: boolean;
+}
+
+/** One month of the cash-flow report (complete calendar months). */
+export interface CashFlowMonth {
+  month: string;
+  monthTitle: string;
+  inflow: string;
+  outflow: string;
+  net: string;
+}
+
+export interface CashFlowReport {
+  months: number;
+  currency: string;
+  method: string;
+  cashAccounts: string[];
+  period: { dateFrom: string; dateTo: string };
+  openingBalance: string;
+  monthly: CashFlowMonth[];
+  closingBalance: string;
+  forecast: { month: string; amount: string };
+}
+
+/** Result of POST /accounting/generate-entries. */
+export interface GenerateEntriesResult {
+  created: number;
+  skippedExisting: number;
+  skippedUnmapped: number;
+  entryIds: string[];
 }
 
 // --- Assets (Sprint 7) --------------------------------------------------------
