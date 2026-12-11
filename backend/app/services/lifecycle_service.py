@@ -57,13 +57,14 @@ from app.repositories.notifications import (
 from app.repositories.refresh_tokens import RefreshTokensRepository
 from app.repositories.transactions import TransactionsRepository
 from app.repositories.users import UsersRepository
+from app.repositories.vat_settings import VatSettingsRepository
 
 
 def _serialize(value: Any) -> Any:
     """BSON-safe conversion for the JSON export.
 
     ``ObjectId`` becomes its string form, ``datetime`` an ISO-8601 UTC
-    timestamp, ``Decimal128`` a string with exactly 3 decimals (millimes,
+timestamp, ``Decimal128`` a string with exactly 3 decimals (millimes,
     like every other money representation in the API).
     """
     if isinstance(value, ObjectId):
@@ -99,6 +100,7 @@ class AccountLifecycleService:
         assets: AssetsRepository,
         notifications: NotificationsRepository,
         notification_settings: NotificationSettingsRepository,
+        vat_settings: VatSettingsRepository,
         documents: DocumentsRepository,
         refresh_tokens: RefreshTokensRepository,
     ) -> None:
@@ -115,6 +117,7 @@ class AccountLifecycleService:
         self._assets = assets
         self._notifications = notifications
         self._notification_settings = notification_settings
+        self._vat_settings = vat_settings
         self._documents = documents
         self._refresh_tokens = refresh_tokens
 
@@ -145,6 +148,7 @@ class AccountLifecycleService:
             "assets": self._assets.export_all_for_user(user_id),
             "notifications": self._notifications.export_all_for_user(user_id),
             "notification_settings": self._notification_settings.export_all_for_user(user_id),
+            "vat_settings": self._vat_settings.export_all_for_user(user_id),
             "documents": self._documents.export_all_for_user(user_id),
         }
 
@@ -175,6 +179,7 @@ class AccountLifecycleService:
             "imports": self._imports.delete_all_for_user(user_id),
             "notifications": self._notifications.delete_all_for_user(user_id),
             "notification_settings": self._notification_settings.delete_all_for_user(user_id),
+            "vat_settings": self._vat_settings.delete_all_for_user(user_id),
             "accounts": self._accounts.delete_all_for_user(user_id),
             "categories": self._categories.delete_all_for_user(user_id),
             "entities": self._entities.delete_all_for_user(user_id),
@@ -200,6 +205,7 @@ def build_lifecycle_service(db: Database) -> AccountLifecycleService:
         assets=AssetsRepository(db),
         notifications=NotificationsRepository(db),
         notification_settings=NotificationSettingsRepository(db),
+        vat_settings=VatSettingsRepository(db),
         documents=DocumentsRepository(db),
         refresh_tokens=RefreshTokensRepository(db),
     )

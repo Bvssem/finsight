@@ -63,9 +63,11 @@ class AuditAction(StrEnum):
     RECEIPT_DRAFT_DISCARD = "receipt.draft.discard"
     # Accounting (Sprint 7)
     JOURNAL_CREATE = "journal.create"
+    JOURNAL_REVERSE = "journal.reverse"  # Phase 6: extourne (reversing entry)
     ASSET_CREATE = "asset.create"
     ASSET_DELETE = "asset.delete"
     ACCOUNTING_EXPORT = "accounting.export"
+    VAT_RATES_UPDATE = "vat_rates.update"  # Phase 6: configurable rates
     # Offline sync (Sprint 8)
     SYNC_PUSH = "sync.push"
     ROLE_CHANGE = "admin.role_change"
@@ -148,6 +150,9 @@ class ErrorCode:
     JOURNAL_LINES = "journal_lines"
     JOURNAL_UNBALANCED = "journal_unbalanced"
     JOURNAL_LINE_ONE_SIDE = "journal_line_one_side"
+    JOURNAL_ALREADY_REVERSED = "journal_already_reversed"  # Phase 6
+    JOURNAL_IS_REVERSAL = "journal_is_reversal"  # Phase 6
+    VAT_RATES_INVALID = "vat_rates_invalid"  # Phase 6: configurable rates
     VAT_RATE_INVALID = "vat_rate_invalid"
     VAT_AMOUNT_REQUIRED = "vat_amount_required"
     ASSET_NAME_TAKEN = "asset_name_taken"
