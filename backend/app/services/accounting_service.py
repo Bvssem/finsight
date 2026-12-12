@@ -1,12 +1,17 @@
-"""Accounting service (Sprint 7): double-entry journal and statements.
+"""Accounting service (Sprint 7 + Phase 6): double-entry journal and statements.
 
 The ledger is append-only: entries are validated (2..N lines, each line
 exactly one positive side, debits == credits) and can never be updated or
-deleted — corrections are reversing entries, as in real bookkeeping. The
-balance sheet, income statement and VAT summary are always recomputed from
-the journal, so every statement agrees with the entries. Amounts are
-Decimal128 end to end; VAT follows Tunisian rates (7/13/19 %) with a
-quarterly declaration grid.
+deleted — corrections are reversing entries, as in real bookkeeping.
+Phase 6 adds the extourne (``reverse_entry``): the mirror entry keeps every
+amount positive and swaps the sides; the original only gains a
+``reversed_by`` link (two-way with the mirror's ``reversal_of``), its
+content is never rewritten. The balance sheet, income statement, trial
+balance and VAT summary are always recomputed from the journal, so every
+statement agrees with the entries. Amounts are Decimal128 end to end; VAT
+follows the user's configurable rates (default Tunisian 7/13/19 %) with a
+quarterly declaration grid, and reversing entries net their VAT through
+the signed aggregation. Statements export to Excel and printable PDF.
 """
 
 from __future__ import annotations
@@ -21,6 +26,11 @@ from flask import Request, current_app
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
+from reportlab.lib import colors
+from reportlab.lib.pagesizes import A4
+from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+from reportlab.lib.units import mm
+from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 from app.constants import VAT_RATES, AuditAction, ErrorCode
 from app.core.errors import ApiError
@@ -28,11 +38,15 @@ from app.core.money import format_amount, from_decimal128, to_decimal128
 from app.core.tokens import utcnow
 from app.repositories.journal_entries import JournalEntriesRepository
 from app.repositories.ledger_accounts import LedgerAccountsRepository
+from app.repositories.vat_settings import VatSettingsRepository
 from app.schemas.accounting import (
     BalanceSheetPublic,
     IncomeStatementPublic,
     JournalCreate,
+    ReversalCreate,
     StatementLine,
+    TrialBalanceLine,
+    TrialBalancePublic,
     VatQuarterLine,
     VatRateLine,
     VatSummaryPublic,
@@ -41,12 +55,21 @@ from app.schemas.accounting import (
 )
 from app.schemas.budgets import month_bounds
 from app.services.audit_service import AuditService
-from app.services.report_service import month_title_fr
+from app.services.report_service import format_tnd_fr, month_title_fr
 
 ZERO = Decimal("0.000")
 
 #: Type-to-normal-side mapping: which side makes the balance positive.
 _CREDIT_NORMAL = ("liability", "equity", "income")
+
+#: French labels for the chart account types (trial-balance workbook).
+_TYPE_FR = {
+    "asset": "actif",
+    "liability": "passif",
+    "equity": "capitaux",
+    "income": "produits",
+    "expense": "charges",
+}
 
 _HEADER_FILL = PatternFill("solid", fgColor="1E3A8A")
 _HEADER_FONT = Font(bold=True, color="FFFFFF")
@@ -67,10 +90,12 @@ class AccountingService:
         self,
         ledger_accounts: LedgerAccountsRepository,
         journal: JournalEntriesRepository,
+        vat_settings: VatSettingsRepository,
         audit: AuditService,
     ) -> None:
         self._accounts = ledger_accounts
         self._journal = journal
+        self._vat_settings = vat_settings
         self._audit = audit
 
     # ------------------------------------------------------------------ chart
@@ -78,6 +103,13 @@ class AccountingService:
     def chart(self, *, user_id: ObjectId) -> list[dict[str, Any]]:
         """The user's chart of accounts (seeded at registration)."""
         return [ledger_account_public(doc) for doc in self._accounts.list_for_user(user_id)]
+
+    def _vat_rates(self, user_id: ObjectId) -> tuple[int, ...]:
+        """The user's VAT rates (configurable; defaults to 7/13/19)."""
+        settings = self._vat_settings.find_for_user(user_id)
+        if settings is not None:
+            return tuple(settings["rates"])
+        return VAT_RATES
 
     # ---------------------------------------------------------------- journal
 
@@ -100,6 +132,9 @@ class AccountingService:
             if str(account_id) not in accounts_by_id:
                 raise ApiError(404, ErrorCode.LEDGER_ACCOUNT_NOT_FOUND, "Unknown ledger account.")
 
+        # Phase 6: new entries are validated against the user's configured
+        # rates (historical entries keep the rates they were booked with).
+        allowed_rates = self._vat_rates(user_id)
         total_debit = ZERO
         total_credit = ZERO
         lines: list[dict[str, Any]] = []
@@ -114,11 +149,11 @@ class AccountingService:
             total_credit += line.credit
             vat_rate = line.vat_rate
             vat_amount = line.vat_amount
-            if vat_rate is not None and vat_rate not in VAT_RATES:
+            if vat_rate is not None and vat_rate not in allowed_rates:
                 raise ApiError(
                     422,
                     ErrorCode.VAT_RATE_INVALID,
-                    f"vat_rate must be one of {list(VAT_RATES)}.",
+                    f"vat_rate must be one of {list(allowed_rates)}.",
                 )
             if vat_amount is not None and vat_rate is None:
                 raise ApiError(
@@ -207,6 +242,97 @@ class AccountingService:
         account_ids = [line["account_id"] for line in entry["lines"]]
         accounts_by_id = self._accounts.find_by_ids_for_user(user_id, account_ids)
         return journal_entry_public(entry, accounts_by_id)
+
+    def reverse_entry(
+        self,
+        *,
+        user_id: ObjectId,
+        entry_id: ObjectId,
+        payload: ReversalCreate | None,
+        request: Request,
+    ) -> dict[str, Any]:
+        """Book the extourne of one entry: a mirrored, two-way-linked entry.
+
+        The lines are mirrored (debit <-> credit, VAT kept); the reversal
+        carries ``reversal_of`` and the original gains ``reversed_by``. The
+        claim on the original is atomic, so two concurrent reversals can
+        never both succeed; if the claim is lost after the mirror was
+        inserted, the mirror is deleted (compensation) and 409 is raised.
+        """
+        entry = self._journal.find_by_id_for_user(entry_id, user_id)
+        if entry is None:
+            raise ApiError(404, ErrorCode.NOT_FOUND, "Journal entry not found.")
+        if entry.get("reversal_of") is not None:
+            raise ApiError(
+                409,
+                ErrorCode.JOURNAL_IS_REVERSAL,
+                "A reversal entry cannot be reversed again.",
+            )
+        if entry.get("reversed_by") is not None:
+            raise ApiError(
+                409,
+                ErrorCode.JOURNAL_ALREADY_REVERSED,
+                "This entry is already reversed.",
+            )
+
+        mirrored_lines = [
+            {
+                "account_id": line["account_id"],
+                "label": line.get("label"),
+                "debit": line["credit"],
+                "credit": line["debit"],
+                "vat_rate": line.get("vat_rate"),
+                "vat_amount": line.get("vat_amount"),
+            }
+            for line in entry["lines"]
+        ]
+        total = sum(
+            (from_decimal128(line["debit"]) for line in mirrored_lines),
+            ZERO,
+        )
+        now = utcnow()
+        reversal = {
+            "user_id": user_id,
+            "date": (payload.date if payload is not None and payload.date else now),
+            "reference": (
+                payload.reference
+                if payload is not None and payload.reference is not None
+                else f"EXT-{entry_id}"
+            ),
+            "note": (
+                payload.note
+                if payload is not None and payload.note is not None
+                else f"Extourne de l'écriture {entry_id}"
+            ),
+            "reversal_of": entry_id,
+            "lines": mirrored_lines,
+            "created_at": now,
+            "updated_at": now,
+            "version": 1,
+        }
+        inserted = self._journal.insert(reversal)
+
+        claimed = self._journal.mark_reversed(entry_id, user_id, inserted["_id"])
+        if claimed is None:
+            # Lost the race: another request reversed the same entry first.
+            self._journal.delete_by_id_for_user(inserted["_id"], user_id)
+            raise ApiError(
+                409,
+                ErrorCode.JOURNAL_ALREADY_REVERSED,
+                "This entry is already reversed.",
+            )
+
+        self._audit.log(
+            AuditAction.JOURNAL_REVERSE,
+            user_id=user_id,
+            request=request,
+            entry_id=str(entry_id),
+            reversal_id=str(inserted["_id"]),
+            total=format_amount(total),
+        )
+        account_ids = [line["account_id"] for line in mirrored_lines]
+        accounts_by_id = self._accounts.find_by_ids_for_user(user_id, account_ids)
+        return journal_entry_public(inserted, accounts_by_id)
 
     # ------------------------------------------------------------- statements
 
@@ -338,6 +464,12 @@ class AccountingService:
             user_id, [row["_id"]["account_id"] for row in buckets]
         )
 
+        # Rows for every configured rate (even at zero) plus any rate found
+        # in the data — entries may predate a rate reconfiguration, and the
+        # declaration keeps showing their historical rates.
+        bucket_rates = {row["_id"]["rate"] for row in buckets}
+        all_rates = set(self._vat_rates(user_id)) | bucket_rates
+
         rate_totals: dict[int, dict[str, Decimal]] = {
             rate: {
                 "base_collected": ZERO,
@@ -345,7 +477,7 @@ class AccountingService:
                 "base_deductible": ZERO,
                 "vat_deductible": ZERO,
             }
-            for rate in VAT_RATES
+            for rate in sorted(all_rates)
         }
         quarter_totals: dict[int, dict[str, Decimal]] = {
             quarter: {"collected": ZERO, "deductible": ZERO} for quarter in (1, 2, 3, 4)
@@ -356,19 +488,20 @@ class AccountingService:
                 continue
             rate = row["_id"]["rate"]
             quarter = (row["_id"]["month"] - 1) // 3 + 1
-            vat = from_decimal128(row["vat"])
-            debit = from_decimal128(row["debit"])
-            credit = from_decimal128(row["credit"])
-            if rate not in rate_totals:  # pragma: no cover - validator enforces rates
+            # Phase 6: signed sums — a reversing entry (sides swapped) nets
+            # its VAT in the quarter of its own date, not the original's.
+            base_signed = from_decimal128(row["base_signed"])
+            vat_signed = from_decimal128(row["vat_signed"])
+            if rate not in rate_totals:  # pragma: no cover - all_rates union above
                 continue
             if account["type"] == "income":
-                rate_totals[rate]["base_collected"] += credit
-                rate_totals[rate]["vat_collected"] += vat
-                quarter_totals[quarter]["collected"] += vat
+                rate_totals[rate]["base_collected"] += base_signed
+                rate_totals[rate]["vat_collected"] += vat_signed
+                quarter_totals[quarter]["collected"] += vat_signed
             else:
-                rate_totals[rate]["base_deductible"] += debit
-                rate_totals[rate]["vat_deductible"] += vat
-                quarter_totals[quarter]["deductible"] += vat
+                rate_totals[rate]["base_deductible"] -= base_signed
+                rate_totals[rate]["vat_deductible"] -= vat_signed
+                quarter_totals[quarter]["deductible"] -= vat_signed
 
         rates = [
             VatRateLine(
@@ -405,6 +538,62 @@ class AccountingService:
                 "deductible": format_amount(total_deductible),
                 "payable": format_amount(total_collected - total_deductible),
             },
+        ).model_dump(mode="json")
+
+    def get_vat_rates(self, *, user_id: ObjectId) -> dict[str, Any]:
+        """The user's VAT rates (defaults when never configured)."""
+        return {"rates": list(self._vat_rates(user_id))}
+
+    def update_vat_rates(
+        self,
+        *,
+        user_id: ObjectId,
+        rates: list[int],
+        request: Request | None = None,
+    ) -> dict[str, Any]:
+        """Replace the user's VAT rates (audited; applies to new entries)."""
+        stored = self._vat_settings.upsert_rates(user_id, rates)
+        self._audit.log(
+            AuditAction.VAT_RATES_UPDATE,
+            user_id=user_id,
+            request=request,
+            rates=stored["rates"],
+        )
+        return {"rates": list(stored["rates"])}
+
+    def trial_balance(self, *, user_id: ObjectId, month: str) -> dict[str, Any]:
+        """Balance générale as of a month end: every chart account (code
+        order, zero rows included) with debit and credit sums."""
+        date_from, date_to = month_bounds(month)
+        raw = self._journal.balances_by_account(user_id, None, date_to)
+        sums = {str(row["_id"]): row for row in raw}
+        items: list[TrialBalanceLine] = []
+        total_debit = ZERO
+        total_credit = ZERO
+        for account in self._accounts.list_for_user(user_id):
+            row = sums.get(str(account["_id"]))
+            debit = from_decimal128(row["debit"]) if row else ZERO
+            credit = from_decimal128(row["credit"]) if row else ZERO
+            total_debit += debit
+            total_credit += credit
+            items.append(
+                TrialBalanceLine(
+                    id=str(account["_id"]),
+                    code=account["code"],
+                    name=account["name"],
+                    type=account["type"],
+                    debit=format_amount(debit),
+                    credit=format_amount(credit),
+                )
+            )
+        return TrialBalancePublic(
+            month=month,
+            month_title=month_title_fr(month),
+            currency="TND",
+            period={"date_from": date_from, "date_to": date_to},
+            items=items,
+            totals={"debit": format_amount(total_debit), "credit": format_amount(total_credit)},
+            balanced=total_debit == total_credit,
         ).model_dump(mode="json")
 
     # ------------------------------------------------------------- xlsx exports
@@ -598,6 +787,261 @@ class AccountingService:
             format="xlsx",
         )
         return self._xlsx_bytes(wb)
+
+    def trial_balance_xlsx(
+        self, *, user_id: ObjectId, month: str, request: Request | None = None
+    ) -> bytes:
+        """The trial balance as an Excel workbook (French labels)."""
+        sheet = self.trial_balance(user_id=user_id, month=month)
+        wb = Workbook()
+        ws = wb.worksheets[0]  # the default sheet ("active" is Optional in the stubs)
+        ws.title = "Balance générale"
+        ws["A1"] = f"Balance générale — {sheet['month_title']}"
+        ws["A1"].font = Font(bold=True, size=14)
+        ws["A2"] = "FinSight · montants en TND"
+        ws["A2"].font = Font(italic=True, color="808080")
+
+        self._header(ws, 4, ["CODE", "COMPTE", "TYPE", "DÉBIT", "CRÉDIT"], [10, 34, 12, 16, 16])
+        row = 5
+        for line in sheet["items"]:
+            ws.cell(row=row, column=1, value=line["code"])
+            ws.cell(row=row, column=2, value=line["name"])
+            ws.cell(row=row, column=3, value=_TYPE_FR.get(line["type"], line["type"]))
+            for column, key in enumerate(("debit", "credit"), start=4):
+                cell = ws.cell(row=row, column=column, value=line[key])
+                cell.number_format = "#,##0.000"
+                cell.alignment = _RIGHT
+            row += 1
+        ws.cell(row=row, column=1, value="Totaux").font = _TOTAL_FONT
+        for column, key in enumerate(("debit", "credit"), start=4):
+            cell = ws.cell(row=row, column=column, value=sheet["totals"][key])
+            cell.font = _TOTAL_FONT
+            cell.number_format = "#,##0.000"
+            cell.alignment = _RIGHT
+
+        self._audit.log(
+            AuditAction.ACCOUNTING_EXPORT,
+            user_id=user_id,
+            request=request,
+            statement="trial_balance",
+            month=month,
+            format="xlsx",
+        )
+        return self._xlsx_bytes(wb)
+
+    # -------------------------------------------------------------- PDF (Phase 6)
+
+    _PDF_STYLE = TableStyle(
+        [
+            ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1E3A8A")),
+            ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+            ("FONTNAME", (0, -1), (-1, -1), "Helvetica-Bold"),
+            ("BACKGROUND", (0, -1), (-1, -1), colors.HexColor("#E2E8F0")),
+            ("ALIGN", (1, 0), (-1, -1), "RIGHT"),
+            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+            ("ROWBACKGROUNDS", (0, 1), (-1, -2), [colors.white, colors.HexColor("#F8FAFC")]),
+            ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#CBD5E1")),
+            ("TOPPADDING", (0, 0), (-1, -1), 5),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+        ]
+    )
+
+    def _build_pdf(self, *, title: str, meta: str, tables: list[Table]) -> bytes:
+        """Assemble a printable French PDF from heading + tables (reportlab)."""
+        buffer = io.BytesIO()
+        document = SimpleDocTemplate(
+            buffer,
+            pagesize=A4,
+            leftMargin=18 * mm,
+            rightMargin=18 * mm,
+            topMargin=16 * mm,
+            bottomMargin=16 * mm,
+            title=title,
+        )
+        styles = getSampleStyleSheet()
+        title_style = ParagraphStyle(
+            "StatementTitle", parent=styles["Title"], fontSize=20, spaceAfter=4
+        )
+        meta_style = ParagraphStyle(
+            "StatementMeta", parent=styles["Normal"], fontSize=10, textColor=colors.grey
+        )
+        story: list[Any] = [
+            Paragraph(title, title_style),
+            Paragraph(meta, meta_style),
+            Spacer(1, 10 * mm),
+        ]
+        for index, table in enumerate(tables):
+            if index > 0:
+                story.append(Spacer(1, 8 * mm))
+            story.append(table)
+        story.append(Spacer(1, 8 * mm))
+        story.append(
+            Paragraph(
+                f"Généré le {utcnow().strftime('%d/%m/%Y à %H:%M')} UTC par FinSight",
+                meta_style,
+            )
+        )
+        document.build(story)
+        return buffer.getvalue()
+
+    @staticmethod
+    def _pdf_table(rows: list[list[str]], widths: list[float]) -> Table:
+        table = Table(rows, colWidths=[w * mm for w in widths])
+        table.setStyle(AccountingService._PDF_STYLE)
+        return table
+
+    def balance_sheet_pdf(
+        self,
+        *,
+        user_id: ObjectId,
+        month: str,
+        request: Request | None = None,
+    ) -> bytes:
+        """The balance sheet as a printable French PDF (reportlab)."""
+        sheet = self.balance_sheet(user_id=user_id, month=month)
+        actif_rows = [["ACTIF", "Solde (TND)"]]
+        actif_rows += [
+            [f"{line['code']} — {line['name']}", format_tnd_fr(Decimal(line["balance"]))]
+            for line in sheet["assets"]
+        ]
+        actif_rows.append(["Total actif", format_tnd_fr(Decimal(sheet["totals"]["assets"]))])
+        passif_rows = [["PASSIF", "Solde (TND)"]]
+        passif_rows += [
+            [f"{line['code']} — {line['name']}", format_tnd_fr(Decimal(line["balance"]))]
+            for line in sheet["liabilities"]
+        ]
+        passif_rows += [
+            [f"{line['code']} — {line['name']}", format_tnd_fr(Decimal(line["balance"]))]
+            for line in sheet["equity"]
+        ]
+        passif_rows.append(
+            ["Résultat de la période", format_tnd_fr(Decimal(sheet["result"]["net"]))]
+        )
+        passif_rows.append(
+            [
+                "Total passif",
+                format_tnd_fr(Decimal(sheet["totals"]["liabilities_and_equity"])),
+            ]
+        )
+        payload = self._build_pdf(
+            title=f"Bilan — {sheet['month_title']}",
+            meta="FinSight · montants en TND (hors TVA)",
+            tables=[
+                self._pdf_table(actif_rows, [130, 44]),
+                self._pdf_table(passif_rows, [130, 44]),
+            ],
+        )
+        self._audit.log(
+            AuditAction.ACCOUNTING_EXPORT,
+            user_id=user_id,
+            request=request,
+            statement="balance_sheet",
+            month=month,
+            format="pdf",
+        )
+        return payload
+
+    def income_statement_pdf(
+        self,
+        *,
+        user_id: ObjectId,
+        year: int,
+        request: Request | None = None,
+    ) -> bytes:
+        """The income statement as a printable French PDF (reportlab)."""
+        sheet = self.income_statement(user_id=user_id, year=year)
+        produits_rows = [["PRODUITS", "Montant (TND)"]]
+        produits_rows += [
+            [f"{line['code']} — {line['name']}", format_tnd_fr(Decimal(line["balance"]))]
+            for line in sheet["income"]
+        ]
+        produits_rows.append(["Total produits", format_tnd_fr(Decimal(sheet["totals"]["income"]))])
+        charges_rows = [["CHARGES", "Montant (TND)"]]
+        charges_rows += [
+            [f"{line['code']} — {line['name']}", format_tnd_fr(Decimal(line["balance"]))]
+            for line in sheet["expenses"]
+        ]
+        charges_rows.append(["Total charges", format_tnd_fr(Decimal(sheet["totals"]["expenses"]))])
+        charges_rows.append(
+            [
+                f"Résultat de l'exercice {year}",
+                format_tnd_fr(Decimal(sheet["totals"]["net"])),
+            ]
+        )
+        payload = self._build_pdf(
+            title=f"Compte de résultat — {year}",
+            meta="FinSight · montants en TND (hors TVA)",
+            tables=[
+                self._pdf_table(produits_rows, [130, 44]),
+                self._pdf_table(charges_rows, [130, 44]),
+            ],
+        )
+        self._audit.log(
+            AuditAction.ACCOUNTING_EXPORT,
+            user_id=user_id,
+            request=request,
+            statement="income_statement",
+            year=year,
+            format="pdf",
+        )
+        return payload
+
+    def vat_pdf(
+        self,
+        *,
+        user_id: ObjectId,
+        year: int,
+        request: Request | None = None,
+    ) -> bytes:
+        """The annual VAT summary as a printable French PDF (reportlab)."""
+        summary = self.vat_summary(user_id=user_id, year=year)
+        rates_rows = [["Taux", "Base collectée", "TVA collectée", "Base déduct.", "TVA déduct."]]
+        for line in summary["rates"]:
+            rates_rows.append(
+                [
+                    f"{line['rate']} %",
+                    format_tnd_fr(Decimal(line["base_collected"])),
+                    format_tnd_fr(Decimal(line["vat_collected"])),
+                    format_tnd_fr(Decimal(line["base_deductible"])),
+                    format_tnd_fr(Decimal(line["vat_deductible"])),
+                ]
+            )
+        quarters_rows = [["Trimestre", "TVA collectée", "TVA déductible", "TVA à payer"]]
+        for line in summary["quarters"]:
+            quarters_rows.append(
+                [
+                    f"T{line['quarter']}",
+                    format_tnd_fr(Decimal(line["collected"])),
+                    format_tnd_fr(Decimal(line["deductible"])),
+                    format_tnd_fr(Decimal(line["payable"])),
+                ]
+            )
+        quarters_rows.append(
+            [
+                "Année",
+                format_tnd_fr(Decimal(summary["totals"]["collected"])),
+                format_tnd_fr(Decimal(summary["totals"]["deductible"])),
+                format_tnd_fr(Decimal(summary["totals"]["payable"])),
+            ]
+        )
+        payload = self._build_pdf(
+            title=f"Récapitulatif TVA — {year}",
+            meta="FinSight · taux configurables · TVA signée (extournes déduites)",
+            tables=[
+                self._pdf_table(rates_rows, [24, 38, 38, 38, 36]),
+                self._pdf_table(quarters_rows, [30, 44, 44, 40]),
+            ],
+        )
+        self._audit.log(
+            AuditAction.ACCOUNTING_EXPORT,
+            user_id=user_id,
+            request=request,
+            statement="vat",
+            year=year,
+            format="pdf",
+        )
+        return payload
 
 
 def seed_ledger_accounts(repository: LedgerAccountsRepository, user_id: ObjectId) -> None:

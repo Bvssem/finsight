@@ -3,6 +3,83 @@
 All notable changes to FinSight. The project is versioned by sprint/phase (no
 semver releases): each entry maps to a pull request on `main`.
 
+## [Phase 6] — 2026-12-12 — Accounting completion: extournes, signed VAT, balance, configurable rates, PDF
+
+### Added
+- **Journal-entry reversal (« extourne »)** — `POST /journal-entries/<id>/reverse`:
+  appends the mirror entry (debit ↔ credit swapped, every amount stays
+  positive, VAT lines kept) and links the pair both ways (`reversal_of` on
+  the mirror, `reversed_by` on the original). The claim on the original is
+  atomic (`find_one_and_update` on a `reversed_by`-absent filter), so two
+  concurrent reversals can never both win; the loser's mirror is deleted as
+  compensation and 409 `journal_already_reversed` is raised. Reversing a
+  reversal is refused with 409 `journal_is_reversal`. Optional body
+  `{date?, reference?, note?}` — defaults: today, `EXT-<id>`, « Extourne de
+  l'écriture … ». Audited `journal.reverse` (ids and total, no line detail).
+  Original entries are never rewritten — only the link and `version` change.
+- **Signed VAT aggregation**: `vat_by_account_month` now sums signed bases
+  and amounts (side sign), so a reversal nets its VAT in the quarter of
+  **its own date** instead of adding it back — an extourne behaves like a
+  real « avoir » and a quarter can legitimately go negative. The
+  declaration lists the union of configured rates and rates actually found
+  in the year's entries (history never disappears).
+- **Trial balance (« balance générale »)** — `GET /accounting/trial-balance`
+  and `trial-balance.xlsx`: every chart account in code order (zero rows
+  included), cumulative debit/credit sums as of a month end, and the
+  `balanced` check (total débits = total crédits).
+- **Configurable VAT rates** — `GET`/`PUT /accounting/vat/rates`: 1 to 8
+  whole-number rates per user (1–100, unique, stored sorted), default
+  7/13/19. New journal entries are validated against the user's rates
+  (`vat_rate_invalid` otherwise); the mobile journal form builds its chips
+  from them and the accounting screen gains a « Taux de TVA » editor
+  (remove/add/save). Audited `vat_rates.update`. The `vat_settings`
+  collection is user-scoped, joined the Phase 2 data export and the account
+  deletion cascade.
+- **PDF exports (reportlab)** — `GET /accounting/{balance-sheet,income-statement,vat}.pdf`:
+  printable French statements (A4, styled tables, French-formatted amounts
+  « 1 119,000 »), audited `accounting.export` with `format: "pdf"`. The
+  accounting screen gains « Exporter … (PDF) » buttons next to the Excel
+  ones. `reportlab` was already a pinned dependency (Sprint 6 reports) —
+  zero new packages.
+- **Journal screen (mobile)**: the entry list is now an infinite query —
+  « Charger plus » loads the next page (20/page); page 1 goes through the
+  Phase 5 offline read cache (« données locales » banner); every reversible
+  entry gets an « Extourner » action and linked entries show « Extournée » /
+  « Extourne » badges instead. Statements, trial balance, chart and VAT
+  rates all run through the cached-query wrapper for offline reads.
+
+### Tests
+- Backend: 597 passed (+25) — reversal mirror/links/audit, both 409 rules,
+  reversal IDOR (foreign/unknown/malformed ids), balance-sheet and VAT
+  netting through the signed aggregation, trial balance (13 accounts, month
+  window, xlsx, user scoping), VAT rates (defaults, update+audit, entry
+  validation, historical rates after reconfiguration, bounds, per-user
+  isolation), PDF exports (magic bytes, French content decoded from the
+  ASCII85+zlib streams, audit trail, 401/422), and `vat_settings` added to
+  the Phase 2 deletion-cascade check.
+- Mobile: 169 passed (+7) across 24 suites, three consecutive green runs —
+  JournalScreen (Extourner action, badges, Charger plus, configured-rate
+  chips), AccountingScreen (trial-balance section, PDF export, rates
+  editor).
+- Gates re-run on the final tree: pytest --cov 96 %, tsc, eslint (0
+  errors / 1 pre-existing warning), prettier, ruff, black, mypy (110
+  files), bandit (unchanged 10-Low baseline, none in Phase 6 code),
+  pip-audit clean (2026-12-12).
+
+### Docs
+- `docs/API.md` fully re-verified against the Flask `url_map`: corrected
+  stale routes (`/stats/dashboard`, `/imports/upload`, `/documents/base64`,
+  `/reports/monthly`, `/accounting/ledger-accounts`, `/journal`,
+  `/accounting/vat-summary`) and added the missing Phase 3/4/6 endpoints.
+- `docs/STATUS.md`: F9/F11/F12/F14 filled with evidence; gates and honest
+  limitations updated. `docs/USER_MANUAL_FR.md`: new « Comptabilité :
+  extournes, balance, TVA » section.
+
+### Not done (honest list)
+- The CI workflow is still not on GitHub (Workflows permission missing).
+- npm audit and the final review snapshot zip remain for the final
+  hardening phase.
+
 ## [Phase 5] — 2026-12-07 — Offline read cache + branch map
 
 ### Added

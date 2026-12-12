@@ -224,6 +224,7 @@ USER_SCOPED_COLLECTIONS = (
     "imports",
     "bank_links",
     "journal_entries",
+    "vat_settings",  # Phase 6: configurable VAT rates are user-scoped
     "ledger_accounts",
     "assets",
     "notifications",

@@ -2,12 +2,16 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, userEvent, waitFor } from "@testing-library/react-native";
 import {
+  downloadAccountingPdf,
   downloadAccountingXlsx,
   fetchBalanceSheet,
   fetchIncomeStatement,
+  fetchTrialBalance,
+  fetchVatRates,
   fetchVatSummary,
+  updateVatRates,
 } from "../api/accounting";
-import type { BalanceSheet, IncomeStatement, VatSummary } from "../api/types";
+import type { BalanceSheet, IncomeStatement, TrialBalance, VatSummary } from "../api/types";
 import { AccountingScreen } from "../screens/accounting/AccountingScreen";
 import { ThemeProvider } from "../theme/ThemeProvider";
 
@@ -23,13 +27,21 @@ jest.mock("../api/accounting", () => ({
   fetchBalanceSheet: jest.fn(),
   fetchIncomeStatement: jest.fn(),
   fetchVatSummary: jest.fn(),
+  fetchTrialBalance: jest.fn(),
+  fetchVatRates: jest.fn(),
+  updateVatRates: jest.fn(),
   downloadAccountingXlsx: jest.fn(),
+  downloadAccountingPdf: jest.fn(),
 }));
 
 const mockedBalance = jest.mocked(fetchBalanceSheet);
 const mockedIncome = jest.mocked(fetchIncomeStatement);
 const mockedVat = jest.mocked(fetchVatSummary);
+const mockedTrial = jest.mocked(fetchTrialBalance);
+const mockedRates = jest.mocked(fetchVatRates);
+const mockedUpdateRates = jest.mocked(updateVatRates);
 const mockedDownload = jest.mocked(downloadAccountingXlsx);
+const mockedDownloadPdf = jest.mocked(downloadAccountingPdf);
 
 function balance(): BalanceSheet {
   return {
@@ -86,6 +98,27 @@ function vat(): VatSummary {
   };
 }
 
+function trial(): TrialBalance {
+  return {
+    month: "2026-12",
+    monthTitle: "décembre 2026",
+    currency: "TND",
+    period: { dateFrom: "0001-01-01T00:00:00Z", dateTo: "2027-01-01T00:00:00Z" },
+    items: [
+      {
+        id: "acc-532",
+        code: "532",
+        name: "Banques",
+        type: "asset",
+        debit: "1119.000",
+        credit: "0.000",
+      },
+    ],
+    totals: { debit: "1345.000", credit: "1345.000" },
+    balanced: true,
+  };
+}
+
 async function renderScreen() {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
@@ -105,6 +138,8 @@ describe("AccountingScreen", () => {
     mockedBalance.mockResolvedValue(balance());
     mockedIncome.mockResolvedValue(income());
     mockedVat.mockResolvedValue(vat());
+    mockedTrial.mockResolvedValue(trial());
+    mockedRates.mockResolvedValue([7, 13, 19]);
   });
 
   it("renders the statements of the current year", async () => {
@@ -157,7 +192,68 @@ describe("AccountingScreen", () => {
       );
     });
     await waitFor(() => {
-      expect(getByText(/Excel enregistré/)).toBeOnTheScreen();
+      expect(getByText(/Fichier enregistré/)).toBeOnTheScreen();
+    });
+  });
+
+  it("renders the trial balance section with the balanced check", async () => {
+    const { getByText, getAllByText } = await renderScreen();
+
+    await waitFor(() => {
+      expect(getByText("Balance générale")).toBeOnTheScreen();
+    });
+    // Total débits and total crédits both render the same 1 345,000 TND.
+    expect(getAllByText("1\u00A0345,000 TND").length).toBe(2);
+    expect(getByText("Équilibrée : total débits = total crédits")).toBeOnTheScreen();
+  });
+
+  it("exports the balance sheet as a PDF", async () => {
+    mockedDownloadPdf.mockResolvedValue({
+      bytes: new ArrayBuffer(8),
+      filename: "bilan-2026-12.pdf",
+    });
+    const user = userEvent.setup();
+    const { getByRole, getByText } = await renderScreen();
+
+    await waitFor(() => {
+      expect(getByRole("button", { name: "Exporter le bilan (PDF)" })).toBeOnTheScreen();
+    });
+    await user.press(getByRole("button", { name: "Exporter le bilan (PDF)" }));
+
+    await waitFor(() => {
+      expect(mockedDownloadPdf).toHaveBeenCalledWith(
+        "bilan",
+        new Date().getFullYear(),
+        expect.any(String),
+      );
+    });
+    await waitFor(() => {
+      expect(getByText(/Fichier enregistré/)).toBeOnTheScreen();
+    });
+  });
+
+  it("edits the VAT rates and saves them", async () => {
+    mockedUpdateRates.mockResolvedValue([5, 13, 19]);
+    const user = userEvent.setup();
+    const { getByRole, getByLabelText, getByText, queryByText } = await renderScreen();
+
+    await waitFor(() => {
+      expect(getByText("Taux de TVA")).toBeOnTheScreen();
+    });
+    // Remove the 7 % chip from the draft.
+    await user.press(getByRole("button", { name: "Retirer le taux 7 %" }));
+    expect(queryByText("7 %")).toBeNull();
+
+    // Add a 5 % rate (typed into the field) then save.
+    await user.type(getByLabelText("Nouveau taux (%)"), "5");
+    await user.press(getByRole("button", { name: "Ajouter" }));
+    await user.press(getByRole("button", { name: "Enregistrer les taux" }));
+
+    await waitFor(() => {
+      expect(mockedUpdateRates).toHaveBeenCalledWith([5, 13, 19]);
+    });
+    await waitFor(() => {
+      expect(getByText("Taux enregistrés.")).toBeOnTheScreen();
     });
   });
 });

@@ -699,6 +699,10 @@ export interface JournalEntry {
   note: string | null;
   lines: JournalLine[];
   total: string;
+  /** Phase 6: id of the entry this one nullifies (set on a reversal). */
+  reversalOf: string | null;
+  /** Phase 6: id of the mirror entry that nullified this one. */
+  reversedBy: string | null;
   createdAt: string;
   version: number;
 }
@@ -758,6 +762,25 @@ export interface VatSummary {
   rates: VatRateLine[];
   quarters: VatQuarterLine[];
   totals: { collected: string; deductible: string; payable: string };
+}
+
+export interface TrialBalanceLine {
+  id: string;
+  code: string;
+  name: string;
+  type: string;
+  debit: string;
+  credit: string;
+}
+
+export interface TrialBalance {
+  month: string;
+  monthTitle: string;
+  currency: string;
+  period: { dateFrom: string; dateTo: string };
+  items: TrialBalanceLine[];
+  totals: { debit: string; credit: string };
+  balanced: boolean;
 }
 
 // --- Assets (Sprint 7) --------------------------------------------------------

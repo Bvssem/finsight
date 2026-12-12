@@ -25,6 +25,7 @@ from app.repositories.refresh_tokens import RefreshTokensRepository
 from app.repositories.stats import StatsRepository
 from app.repositories.transactions import TransactionsRepository
 from app.repositories.users import UsersRepository
+from app.repositories.vat_settings import VatSettingsRepository
 from app.services.accounting_service import AccountingService
 from app.services.accounts_service import AccountService
 from app.services.admin_service import AdminService
@@ -209,6 +210,7 @@ def get_accounting_service() -> AccountingService:
     return AccountingService(
         ledger_accounts=LedgerAccountsRepository(db),
         journal=JournalEntriesRepository(db),
+        vat_settings=VatSettingsRepository(db),
         audit=AuditService(AuditLogsRepository(db)),
     )
 

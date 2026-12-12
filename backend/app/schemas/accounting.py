@@ -65,6 +65,18 @@ class JournalCreate(BaseModel):
     lines: list[JournalLineIn]
 
 
+class ReversalCreate(BaseModel):
+    """Optional body of POST /journal-entries/<id>/reverse (Phase 6).
+
+    Without a date the reversal is booked today; reference/note default
+    to an "EXT-…" marker so the pair is recognisable in the journal.
+    """
+
+    date: datetime | None = None
+    reference: str | None = Field(default=None, max_length=40)
+    note: str | None = Field(default=None, max_length=500)
+
+
 class JournalLinePublic(BaseModel):
     account_id: str
     code: str
@@ -87,6 +99,8 @@ class JournalEntryPublic(BaseModel):
     total: str
     created_at: datetime
     version: int
+    reversal_of: str | None = None
+    reversed_by: str | None = None
 
 
 def journal_entry_public(
@@ -125,6 +139,8 @@ def journal_entry_public(
         total=format_amount(total),
         created_at=entry["created_at"],
         version=entry["version"],
+        reversal_of=(str(entry["reversal_of"]) if entry.get("reversal_of") is not None else None),
+        reversed_by=str(entry["reversed_by"]) if entry.get("reversed_by") is not None else None,
     ).model_dump(mode="json")
 
 
@@ -273,3 +289,41 @@ class VatSummaryPublic(BaseModel):
     rates: list[VatRateLine]
     quarters: list[VatQuarterLine]
     totals: dict[str, str]
+
+
+class TrialBalanceLine(BaseModel):
+    """One chart account row of the trial balance (balance générale)."""
+
+    id: str
+    code: str
+    name: str
+    type: str
+    debit: str
+    credit: str
+
+
+class TrialBalancePublic(BaseModel):
+    """Trial balance as of a month end: every chart account, debit/credit sums."""
+
+    month: str
+    month_title: str
+    currency: str
+    period: dict[str, datetime]
+    items: list[TrialBalanceLine]
+    totals: dict[str, str]
+    balanced: bool
+
+
+class VatRatesPayload(BaseModel):
+    """Payload for PUT /accounting/vat/rates (Phase 6)."""
+
+    rates: list[int] = Field(min_length=1, max_length=8)
+
+    @field_validator("rates")
+    @classmethod
+    def _valid_rates(cls, value: list[int]) -> list[int]:
+        if any(rate < 1 or rate > 100 for rate in value):
+            raise ValueError("each rate must be between 1 and 100")
+        if len(set(value)) != len(value):
+            raise ValueError("rates must be unique")
+        return sorted(value)

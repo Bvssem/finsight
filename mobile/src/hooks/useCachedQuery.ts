@@ -24,11 +24,13 @@ interface CachedQueryOptions<T> {
   cacheKey: string;
   queryFn: () => Promise<T>;
   enabled?: boolean;
+  /** Phase 6: pass-through for immutable payloads (e.g. the chart). */
+  staleTime?: number;
 }
 
 /** Cached read-through query for simple (non-paginated) GET requests. */
 export function useCachedQuery<T>(options: CachedQueryOptions<T>): CachedQueryResult<T> {
-  const { queryKey, cacheKey, queryFn, enabled } = options;
+  const { queryKey, cacheKey, queryFn, enabled, staleTime } = options;
   const [cachedAt, setCachedAt] = useState<number | null>(null);
   const query = useQuery<T>({
     queryKey,
@@ -38,6 +40,7 @@ export function useCachedQuery<T>(options: CachedQueryOptions<T>): CachedQueryRe
       return result.data;
     },
     ...(enabled !== undefined ? { enabled } : {}),
+    ...(staleTime !== undefined ? { staleTime } : {}),
   });
   return {
     ...query,
