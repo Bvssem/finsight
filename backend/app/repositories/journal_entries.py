@@ -128,6 +128,41 @@ class JournalEntriesRepository(BaseRepository):
             )
         )
 
+    def flows_by_account_month(
+        self, user_id: ObjectId, date_from: datetime, date_to: datetime
+    ) -> list[dict[str, Any]]:
+        """Debit/credit sums per (ledger account, calendar month) in a window.
+
+        Phase 7 (cash-flow report): the service filters these rows down to
+        the treasury (cash/bank) accounts, so a month's net flow is simply
+        ``debit - credit`` summed over the class-5 accounts — internal
+        transfers between two treasury accounts net to zero, as they should.
+        """
+        return list(
+            self._collection.aggregate(
+                [
+                    {
+                        "$match": {
+                            "user_id": user_id,
+                            "date": {"$gte": date_from, "$lt": date_to},
+                        }
+                    },
+                    {"$unwind": "$lines"},
+                    {
+                        "$group": {
+                            "_id": {
+                                "account_id": "$lines.account_id",
+                                "year": {"$year": "$date"},
+                                "month": {"$month": "$date"},
+                            },
+                            "debit": {"$sum": "$lines.debit"},
+                            "credit": {"$sum": "$lines.credit"},
+                        }
+                    },
+                ]
+            )
+        )
+
     def vat_by_account_month(
         self, user_id: ObjectId, date_from: datetime, date_to: datetime
     ) -> list[dict[str, Any]]:
@@ -189,7 +224,7 @@ class JournalEntriesRepository(BaseRepository):
 
     def delete_all_for_user(self, user_id: ObjectId) -> int:
         """Delete EVERY document of the user (account deletion cascade)."""
-        result = self._collection.delete_many({"user_id": user_id})
+        result: DeleteResult = self._collection.delete_many({"user_id": user_id})
         return int(result.deleted_count)
 
     def export_all_for_user(self, user_id: ObjectId) -> list[dict[str, Any]]:
