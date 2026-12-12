@@ -34,13 +34,17 @@ from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, Tabl
 
 from app.constants import VAT_RATES, AuditAction, ErrorCode
 from app.core.errors import ApiError
-from app.core.money import format_amount, from_decimal128, to_decimal128
+from app.core.money import TND_SCALE, format_amount, from_decimal128, to_decimal128
 from app.core.tokens import utcnow
 from app.repositories.journal_entries import JournalEntriesRepository
 from app.repositories.ledger_accounts import LedgerAccountsRepository
 from app.repositories.vat_settings import VatSettingsRepository
 from app.schemas.accounting import (
     BalanceSheetPublic,
+    CashFlowAccountLine,
+    CashFlowForecast,
+    CashFlowMonthLine,
+    CashFlowPublic,
     IncomeStatementPublic,
     JournalCreate,
     ReversalCreate,
@@ -58,6 +62,15 @@ from app.services.audit_service import AuditService
 from app.services.report_service import format_tnd_fr, month_title_fr
 
 ZERO = Decimal("0.000")
+
+#: Cash-flow forecast method identifiers (Phase 7). The method is part of the
+#: API payload, the exports and the mobile UI so it is never mistaken for a
+#: model-based projection.
+CASH_FLOW_METHOD = "mean_last_6_complete_months"
+CASH_FLOW_METHOD_FR = "moyenne arithmétique des flux nets des 6 derniers mois complets"
+
+#: How many complete months the cash-flow window covers.
+CASH_FLOW_WINDOW = 6
 
 #: Type-to-normal-side mapping: which side makes the balance positive.
 _CREDIT_NORMAL = ("liability", "equity", "income")
@@ -596,6 +609,92 @@ class AccountingService:
             balanced=total_debit == total_credit,
         ).model_dump(mode="json")
 
+    # ------------------------------------------------------------- cash flow
+
+    @staticmethod
+    def _preceding_months(month: str, count: int) -> list[str]:
+        """The ``count`` months immediately before ``month``, oldest first."""
+        year, mon = int(month[:4]), int(month[5:7])
+        window: list[str] = []
+        for back in range(count, 0, -1):
+            index = year * 12 + (mon - 1) - back
+            y, m0 = divmod(index, 12)
+            window.append(f"{y:04d}-{m0 + 1:02d}")
+        return window
+
+    def _treasury_accounts(self, user_id: ObjectId) -> list[dict[str, Any]]:
+        """The user's cash/bank ledger accounts (chart class 5)."""
+        return [doc for doc in self._accounts.list_for_user(user_id) if doc["code"].startswith("5")]
+
+    def cash_flow(self, *, user_id: ObjectId, month: str) -> dict[str, Any]:
+        """Trésorerie (Phase 7): net flows of the cash/bank accounts.
+
+        The window is the six complete months before ``month`` (the reference
+        month — the current month by default, and the forecast target).
+        Treasury accounts are the chart's class-5 accounts (531 Caisse and
+        532 Banques in the seeded chart); their net flow for a month is
+        ``debit - credit`` (debit-normal balances), so an internal transfer
+        between two treasury accounts nets to zero. The forecast for the
+        reference month is the arithmetic mean of the six net flows.
+        """
+        window = self._preceding_months(month, CASH_FLOW_WINDOW)
+        date_from, _ = month_bounds(window[0])
+        _, date_to = month_bounds(window[-1])
+        treasury = self._treasury_accounts(user_id)
+        treasury_ids = {doc["_id"] for doc in treasury}
+
+        # Opening balance of the treasury accounts at the window start.
+        opening = ZERO
+        for row in self._journal.balances_by_account(user_id, None, date_from):
+            if row["_id"] in treasury_ids:
+                opening += from_decimal128(row["debit"]) - from_decimal128(row["credit"])
+
+        # Net flow per month over the window (treasury accounts only).
+        flows: dict[str, Decimal] = dict.fromkeys(window, ZERO)
+        for row in self._journal.flows_by_account_month(user_id, date_from, date_to):
+            if row["_id"]["account_id"] not in treasury_ids:
+                continue
+            key = f"{row['_id']['year']:04d}-{row['_id']['month']:02d}"
+            if key in flows:  # only the six window months
+                flows[key] += from_decimal128(row["debit"]) - from_decimal128(row["credit"])
+
+        months: list[CashFlowMonthLine] = []
+        running = opening
+        total = ZERO
+        for key in window:
+            net = flows[key]
+            months.append(
+                CashFlowMonthLine(
+                    month=key,
+                    month_title=month_title_fr(key),
+                    opening=format_amount(running),
+                    net_flow=format_amount(net),
+                    closing=format_amount(running + net),
+                )
+            )
+            running += net
+            total += net
+
+        forecast = (total / CASH_FLOW_WINDOW).quantize(TND_SCALE)
+        return CashFlowPublic(
+            month=month,
+            month_title=month_title_fr(month),
+            currency="TND",
+            period={"date_from": date_from, "date_to": date_to},
+            accounts=[CashFlowAccountLine(code=doc["code"], name=doc["name"]) for doc in treasury],
+            opening_balance=format_amount(opening),
+            months=months,
+            closing_balance=format_amount(running),
+            total_net_flow=format_amount(total),
+            forecast=CashFlowForecast(
+                month=month,
+                month_title=month_title_fr(month),
+                method=CASH_FLOW_METHOD,
+                method_label_fr=CASH_FLOW_METHOD_FR,
+                net_flow=format_amount(forecast),
+            ),
+        ).model_dump(mode="json")
+
     # ------------------------------------------------------------- xlsx exports
 
     def _xlsx_bytes(self, wb: Workbook) -> bytes:
@@ -829,6 +928,64 @@ class AccountingService:
         )
         return self._xlsx_bytes(wb)
 
+    def cash_flow_xlsx(
+        self, *, user_id: ObjectId, month: str, request: Request | None = None
+    ) -> bytes:
+        """The cash-flow report as an Excel workbook (French labels)."""
+        sheet = self.cash_flow(user_id=user_id, month=month)
+        wb = Workbook()
+        ws = wb.worksheets[0]  # the default sheet ("active" is Optional in the stubs)
+        ws.title = "Trésorerie"
+        ws["A1"] = f"Flux de trésorerie — 6 derniers mois complets (avant {sheet['month_title']})"
+        ws["A1"].font = Font(bold=True, size=14)
+        accounts = ", ".join(f"{a['code']} {a['name']}" for a in sheet["accounts"])
+        ws["A2"] = f"FinSight · comptes de trésorerie : {accounts}"
+        ws["A2"].font = Font(italic=True, color="808080")
+
+        header_columns = ["MOIS", "OUVERTURE (TND)", "FLUX NET (TND)", "CLÔTURE (TND)"]
+        self._header(ws, 4, header_columns, [24, 20, 20, 20])
+        row = 5
+        for line in sheet["months"]:
+            ws.cell(row=row, column=1, value=line["month_title"])
+            for column, key in enumerate(("opening", "net_flow", "closing"), start=2):
+                cell = ws.cell(row=row, column=column, value=line[key])
+                cell.number_format = "#,##0.000"
+                cell.alignment = _RIGHT
+            row += 1
+        ws.cell(row=row, column=1, value="Flux net total").font = _TOTAL_FONT
+        cell = ws.cell(row=row, column=2, value=sheet["opening_balance"])
+        cell.number_format = "#,##0.000"
+        cell.alignment = _RIGHT
+        cell = ws.cell(row=row, column=3, value=sheet["total_net_flow"])
+        cell.font = _TOTAL_FONT
+        cell.number_format = "#,##0.000"
+        cell.alignment = _RIGHT
+        cell = ws.cell(row=row, column=4, value=sheet["closing_balance"])
+        cell.number_format = "#,##0.000"
+        cell.alignment = _RIGHT
+        row += 2
+
+        ws.cell(row=row, column=1, value=f"Prévision {sheet['forecast']['month_title']}").font = (
+            _SECTION_FONT
+        )
+        row += 1
+        forecast = sheet["forecast"]
+        ws.cell(row=row, column=1, value=f"Flux net prévu ({forecast['method_label_fr']})")
+        cell = ws.cell(row=row, column=2, value=forecast["net_flow"])
+        cell.font = _TOTAL_FONT
+        cell.number_format = "#,##0.000"
+        cell.alignment = _RIGHT
+
+        self._audit.log(
+            AuditAction.ACCOUNTING_EXPORT,
+            user_id=user_id,
+            request=request,
+            statement="cash_flow",
+            month=month,
+            format="xlsx",
+        )
+        return self._xlsx_bytes(wb)
+
     # -------------------------------------------------------------- PDF (Phase 6)
 
     _PDF_STYLE = TableStyle(
@@ -847,8 +1004,15 @@ class AccountingService:
         ]
     )
 
-    def _build_pdf(self, *, title: str, meta: str, tables: list[Table]) -> bytes:
-        """Assemble a printable French PDF from heading + tables (reportlab)."""
+    def _build_pdf(
+        self, *, title: str, meta: str, tables: list[Table], note: str | None = None
+    ) -> bytes:
+        """Assemble a printable French PDF from heading + tables (reportlab).
+
+        ``note`` (Phase 7) appends one grey paragraph under the tables — used
+        by the cash-flow export to state the forecast method on the document
+        itself.
+        """
         buffer = io.BytesIO()
         document = SimpleDocTemplate(
             buffer,
@@ -876,6 +1040,9 @@ class AccountingService:
                 story.append(Spacer(1, 8 * mm))
             story.append(table)
         story.append(Spacer(1, 8 * mm))
+        if note is not None:
+            story.append(Paragraph(note, meta_style))
+            story.append(Spacer(1, 4 * mm))
         story.append(
             Paragraph(
                 f"Généré le {utcnow().strftime('%d/%m/%Y à %H:%M')} UTC par FinSight",
@@ -1039,6 +1206,63 @@ class AccountingService:
             request=request,
             statement="vat",
             year=year,
+            format="pdf",
+        )
+        return payload
+
+    def cash_flow_pdf(
+        self,
+        *,
+        user_id: ObjectId,
+        month: str,
+        request: Request | None = None,
+    ) -> bytes:
+        """The cash-flow report as a printable French PDF (reportlab)."""
+        sheet = self.cash_flow(user_id=user_id, month=month)
+        months_rows = [["MOIS", "OUVERTURE (TND)", "FLUX NET (TND)", "CLÔTURE (TND)"]]
+        for line in sheet["months"]:
+            months_rows.append(
+                [
+                    line["month_title"],
+                    format_tnd_fr(Decimal(line["opening"])),
+                    format_tnd_fr(Decimal(line["net_flow"])),
+                    format_tnd_fr(Decimal(line["closing"])),
+                ]
+            )
+        months_rows.append(
+            [
+                "Total",
+                format_tnd_fr(Decimal(sheet["opening_balance"])),
+                format_tnd_fr(Decimal(sheet["total_net_flow"])),
+                format_tnd_fr(Decimal(sheet["closing_balance"])),
+            ]
+        )
+        forecast_rows = [
+            ["PRÉVISION DU MOIS COURANT", "FLUX NET PRÉVU (TND)"],
+            [
+                sheet["forecast"]["month_title"],
+                format_tnd_fr(Decimal(sheet["forecast"]["net_flow"])),
+            ],
+        ]
+        accounts = ", ".join(f"{a['code']} {a['name']}" for a in sheet["accounts"])
+        forecast = sheet["forecast"]
+        payload = self._build_pdf(
+            title=f"Flux de trésorerie — avant {sheet['month_title']}",
+            meta=f"FinSight · 6 derniers mois complets · comptes : {accounts}",
+            tables=[
+                self._pdf_table(months_rows, [40, 44, 44, 44]),
+                self._pdf_table(forecast_rows, [90, 82]),
+            ],
+            # The forecast method is stated on the document itself, so the
+            # number is never mistaken for a model-based projection.
+            note=f"Méthode de prévision : {forecast['method_label_fr']}.",
+        )
+        self._audit.log(
+            AuditAction.ACCOUNTING_EXPORT,
+            user_id=user_id,
+            request=request,
+            statement="cash_flow",
+            month=month,
             format="pdf",
         )
         return payload
