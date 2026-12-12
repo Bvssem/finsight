@@ -1,6 +1,7 @@
 # FinSight — Requirements Status
 
-> Last updated: 2026-12-07 (Phase 5 — offline read cache + branch map).
+> Last updated: 2026-12-12 (Phase 6 — accounting completion: extournes,
+> signed VAT, trial balance, configurable VAT rates, PDF exports).
 > Status legend: **Done** / **Partial** / **Not done**. "Evidence" names a file
 > or test in this repository that substantiates the status. Only statuses that
 > can be backed by the repo are claimed.
@@ -8,13 +9,18 @@
 ## Internship-report requirements (F1–F21)
 
 The F1–F21 identifiers are defined in the written internship report, which is
-**not part of this repository**. The requirement wording is needed to fill this
-table; no statuses are invented here. Once the 21 statements are provided, this
-table will be completed with a status and one line of evidence per requirement.
+**not part of this repository**. The wording below for F9/F11/F12/F14 comes
+from the Phase 6 task scope (accounting completion) and is backed by tests;
+the remaining identifiers stay pending until the report's exact statements
+are provided — no other statuses are invented.
 
 | ID | Requirement | Status | Evidence |
 |----|-------------|--------|----------|
-| F1–F21 | _Pending the requirement list from the report_ | — | — |
+| F9 | Journal-entry reversal (« extourne »): mirrored entry, atomic claim, two-way links, 409 if already reversed / on a reversal; journal list paginated with an « Extourner » action and reversed/reversal badges in the mobile app | **Done** (Phase 6) | `backend/tests/test_accounting.py::TestJournalReverse` (mirror/links/audit, 409 rules, IDOR, netting); `POST /journal-entries/<id>/reverse`; `mobile/src/screens/journal/JournalScreen.tsx` (« Extourner », badges, « Charger plus ») + `JournalScreen.test.tsx` |
+| F11 | VAT: signed aggregation (a reversal deducts VAT in the quarter of the reversal) and configurable rates (default 7/13/19, 1–8 whole-number rates per user, new entries validated against them) | **Done** (Phase 6) | `test_reversal_nets_vat_through_the_signed_aggregation` (T1 +19, T4 −19); `test_accounting.py::TestVatRates` (defaults, update+audit, entry validation, historical rates, bounds, per-user isolation); `vat_settings` collection + `PUT /accounting/vat/rates`; rates editor in `AccountingScreen.tsx` |
+| F12 | Trial balance (« balance générale ») as of a month end with totals and the debit = credit check, Excel export | **Done** (Phase 6) | `GET /accounting/trial-balance` + `trial-balance.xlsx`; `test_accounting.py::TestTrialBalance` (all 13 accounts incl. zero rows, totals 1345/1345, month window, xlsx, user scoping); `AccountingScreen.tsx` balance section |
+| F14 | Accounting exports: Excel workbooks and printable PDFs (reportlab) of the balance sheet, income statement and VAT summary | **Done** (Phase 6) | `GET /accounting/{balance-sheet,income-statement,vat}.pdf`; `test_accounting.py::TestPdfExports` (magic bytes, French content decoded from the streams, audit `accounting.export` format=pdf, 401/422); PDF buttons in `AccountingScreen.tsx` |
+| F1–F8, F10, F13, F15–F21 | _Pending the requirement list from the report_ | — | — |
 
 ## Roadmap status (verifiable from the repo)
 
@@ -25,22 +31,22 @@ table will be completed with a status and one line of evidence per requirement.
 | 3 | Transactions CRUD, budgets, analytics, dashboard | Done | `backend/tests/test_transactions.py`, `test_budgets.py`, `test_stats.py`, `test_money.py`; `mobile/src/screens/HomeScreen.tsx` |
 | 4 | CSV/Excel import + rollback, duplicate detection, bank provider sandbox | Done | `backend/tests/test_imports.py` (incl. Phase 1 duplicate & analyze tests), `test_bank.py` |
 | 5 | Receipt OCR, matching, expense reports | Done | `backend/tests/test_receipts.py` (incl. Phase 3 TVA/confidence/draft tests), `test_reports.py`, `test_documents.py` (includes a real end-to-end Tesseract test, skipped when tesseract is absent) |
-| 6 | Accounting (journal, statements, VAT, assets, exports) | Done | `backend/tests/test_accounting.py`, `test_assets.py` |
+| 6 | Accounting (journal, statements, VAT, assets, exports) | Done | `backend/tests/test_accounting.py` (incl. Phase 6 extournes, signed VAT, trial balance, VAT rates, PDF), `test_assets.py` |
 | 7 | ML categorization, notifications, branches, offline sync, admin, security hardening, docs | Done | `backend/tests/test_ml.py` (incl. Phase 4 detector/recommender unit tests), `test_insights.py` (Phase 4: auto-label/anomalies/recommendations endpoints, IDOR, audit), `test_notifications.py`, `test_branches.py`, `test_sync.py`, `test_admin.py` (incl. Phase 2 admin deletion tests), `test_security_headers.py`; `mobile/src/offline/readCache.ts` (Phase 5 offline read cache) + outbox; `mobile/src/screens/insights/` (Phase 4); `mobile/src/screens/branches/BranchMapScreen.tsx` (Phase 5 map); `docs/` |
-| 8 | Security review & finalization | **Partial** | `test_config_security.py`, `test_rate_limit.py`, `test_security_headers.py`; pip-audit clean (2026-12-05). Remaining: npm audit, full doc-vs-code verification pass, final snapshot zip (planned Phase 6) |
+| 8 | Security review & finalization | **Partial** | `test_config_security.py`, `test_rate_limit.py`, `test_security_headers.py`; pip-audit clean (2026-12-12). Remaining: npm audit, final snapshot zip (planned next phase). The full doc-vs-code verification pass of `docs/API.md` against the Flask `url_map` was done on 2026-12-12 (Phase 6) |
 
-## Quality gates (real runs, 2026-12-07)
+## Quality gates (real runs, 2026-12-12, Phase 6)
 
 | Gate | Command | Result |
 |------|---------|--------|
-| Backend tests | `.venv/bin/python -m pytest --cov=app --cov-report=term-missing` | **572 passed**, coverage **96 %** (2026-12-07, Phase 5; backend unchanged from Phase 4 — the phase is mobile-only, the suite re-verified) |
-| Mobile tests | `npx jest` × 3 consecutive runs on the final code | **162 passed / 24 suites** each run (2026-12-07, Phase 5; +12 tests — `readCache.test.ts` (write-through, offline fallback, no-cache rethrow, server-error rethrow, clear, 200-key bound), `BranchMapScreen.test.tsx` (locate gate, tiles+pins html, filter, pin selection, offline stale path), `authStore.test.ts` (logout wipes the cache)) |
+| Backend tests | `.venv/bin/python -m pytest --cov=app --cov-report=term-missing` | **597 passed**, coverage **96 %** (2026-12-12, Phase 6; +25 over Phase 5's 572 — reversal/trial-balance/signed-VAT tests plus `TestVatRates` (7 tests) and `TestPdfExports` (6 tests), and the `vat_settings` cascade joined the Phase 2 deletion check) |
+| Mobile tests | `npx jest` × 3 consecutive runs on the final code | **169 passed / 24 suites** each run (2026-12-12, Phase 6; +7 — JournalScreen: reversal action, linked-entry badges, Charger plus, configured-rates chips; AccountingScreen: trial-balance section, PDF export, VAT-rates editor) |
 | TypeScript | `npx tsc --noEmit` | clean |
-| ESLint | `npm run lint` | 0 errors, 1 warning (`react-hooks/incompatible-library` on `AccountFormScreen.tsx` — React Compiler skips React Hook Form components; informational, no action) |
-| Prettier | `npm run format:check` | clean (Phase 5 formatted the new files after writing them) |
+| ESLint | `npm run lint` | 0 errors, 1 warning (`react-hooks/incompatible-library` on `AccountFormScreen.tsx` — unchanged since Phase 1) |
+| Prettier | `npm run format:check` | clean |
 | Ruff | `.venv/bin/ruff check app tests` | All checks passed |
-| Black | `.venv/bin/black --check app tests` | 139 files unchanged |
-| mypy | `.venv/bin/mypy app` | Success: no issues in 109 source files |
+| Black | `.venv/bin/black --check app tests` | 140 files unchanged |
+| mypy | `.venv/bin/mypy app` | Success: no issues in 110 source files |
 | Bandit | `.venv/bin/bandit -r app` | 10 findings, **all severity Low** (unchanged since Phase 1 — none in Phase 5 files, which are TypeScript): 8× B105 false positives (error-code string constants like `"token_expired"`), 1× B101 type-narrowing `assert` (`repositories/notifications.py:112` — same upsert assert), 1× B311 seeded `random.Random` in the bank **sandbox** data generator (`services/bank_provider.py:111`). All reviewed; none are secrets or crypto misuse |
 | pip-audit | `.venv/bin/pip-audit -r requirements.txt` | No known vulnerabilities |
 
@@ -77,9 +83,19 @@ table will be completed with a status and one line of evidence per requirement.
   need network, so offline the canvas stays blank while pins keep their
   positions; the branch catalog remains sandbox demo data; the map is a
   minimal hand-rolled slippy map (no rotate/satellite, zoom levels 6-16).
-- Planned later phases (not started): accounting completion, final
-  hardening. (Import duplicate detection was delivered in Phase 1; account
-  deletion/export and admin user deletion in Phase 2; OCR improvements —
-  VAT, confidence, pending drafts — in Phase 3; ML insights — auto-labeling,
-  anomaly detection, recommendations — in Phase 4; offline SQLite read
-  cache + branch map in Phase 5.)
+- Phase 6 honest limitations: a reversal that loses its race deletes its
+  mirror as compensation (insert-then-claim), but a reader hitting the
+  database in that sub-second window could see the mirror before it is
+  deleted — the net accounting effect is identical either way; the
+  mobile « Extourner » action books the reversal at today's date (the
+  optional date/reference/note body is API-level); the trial balance
+  shows debit/credit sums only (no signed balance column); PDF exports
+  use the reportlab default fonts (accented French text renders, but the
+  fonts are not embedded).
+- Planned later phases (not started): final hardening. (Import duplicate
+  detection was delivered in Phase 1; account deletion/export and admin
+  user deletion in Phase 2; OCR improvements — VAT, confidence, pending
+  drafts — in Phase 3; ML insights — auto-labeling, anomaly detection,
+  recommendations — in Phase 4; offline SQLite read cache + branch map in
+  Phase 5; extournes, signed VAT, trial balance, configurable VAT rates
+  and PDF exports in Phase 6.)
