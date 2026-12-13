@@ -3,7 +3,7 @@
 Base : `/api/v1` · Auth : `Authorization: Bearer <access_token>` · Erreurs : `{"error": {"code", "message", "details"?}}` · Montants : chaînes TND à 3 décimales (`"125.500"`).
 
 Swagger UI (développement uniquement) : `http://localhost:8000/apidocs`.
-Routes vérifiées contre le `url_map` Flask le 2026-12-12 (Phase 6).
+Routes vérifiées contre le `url_map` Flask le 2026-12-12 (Phase 6, puis Phase 7 — cash-flow — et l'ajout du `GET /receipts/<id>/scan` manquant).
 
 ## Santé
 
@@ -73,6 +73,7 @@ dédupliquée par `external_id`.
 | GET | `/documents` · `/documents/<id>` · `/documents/<id>/content` | Liste, métadonnées, téléchargement. |
 | DELETE | `/documents/<id>` | Suppression. |
 | POST | `/receipts/<id>/scan` | OCR (Tesseract, local) — Phase 3 : extraction TVA + score de confiance. |
+| GET | `/receipts/<id>/scan` | Renvoie le **dernier scan stocké** sans relancer l'OCR (404 `not_found` si document inconnu ou jamais scanné ; suggestions de rapprochement recalculées à la volée, même enveloppe que le POST). |
 | POST | `/receipts/<id>/attach` | Rapprochement à une transaction. |
 | POST | `/receipts/<id>/draft` | **Phase 3** — Brouillon de dépense depuis le scan (montant/date/TVA, statut `pending`). |
 | POST | `/receipts/<id>/draft/confirm` | **Phase 3** — Confirme le brouillon : crée la transaction liée (409 `receipt_draft_not_found` si perdu). |
@@ -98,10 +99,11 @@ dédupliquée par `external_id`.
 | GET | `/accounting/income-statement?year=` | Compte de résultat annuel. |
 | GET | `/accounting/vat?year=` | Récapitulatif TVA : bases/montants par taux **configuré ou historique** + grille trimestrielle. **TVA signée (Phase 6)** : une extourne déduit la TVA du trimestre de l'extourne (un trimestre peut être négatif). |
 | GET | `/accounting/trial-balance?month=` | **Phase 6 — Balance générale** : tous les comptes du plan (lignes à zéro incluses), débits/crédits cumulés, contrôle `balanced` (total débits = total crédits). |
+| GET | `/accounting/cash-flow?month=` | **Phase 7 — Flux de trésorerie** : flux nets mensuels des comptes de trésorerie (classe 5 : 531 Caisse, 532 Banques) sur les **6 derniers mois complets** avant le mois de référence (`month`, défaut : mois UTC courant), avec soldes d'ouverture/clôture par mois et totaux. Un virement interne entre deux comptes de trésorerie nette à zéro ; les écritures datées du mois de référence sont exclues de la fenêtre. `forecast` : prévision du mois de référence = **moyenne arithmétique** des six flux nets (`forecast.method = mean_last_6_complete_months`, libellé français inclus) — la méthode est énoncée dans la réponse, les exports et l'UI. |
 | GET | `/accounting/vat/rates` | **Phase 6** — Les taux de TVA de l'utilisateur (défaut 7/13/19). |
 | PUT | `/accounting/vat/rates` | **Phase 6** — Remplace les taux (corps `{rates}` : 1 à 8 taux entiers, 1–100, uniques ; 422 `vat_rates_invalid` sinon). Audité `vat_rates.update`. S'applique aux **nouvelles** écritures ; la déclaration continue d'afficher les taux historiques. |
-| GET | `….xlsx` (`balance-sheet`, `income-statement`, `vat`, `trial-balance`) | Exports Excel (audités `accounting.export`, format xlsx). |
-| GET | `….pdf` (`balance-sheet`, `income-statement`, `vat`) | **Phase 6** — Exports PDF imprimables (reportlab, libellés français ; audités `accounting.export`, format pdf). |
+| GET | `….xlsx` (`balance-sheet`, `income-statement`, `vat`, `trial-balance`, `cash-flow`) | Exports Excel (audités `accounting.export`, format xlsx). |
+| GET | `….pdf` (`balance-sheet`, `income-statement`, `vat`, `cash-flow`) | **Phase 6/7** — Exports PDF imprimables (reportlab, libellés français ; audités `accounting.export`, format pdf). Le PDF de trésorerie énonce la méthode de prévision sur le document. |
 | GET/POST/DELETE | `/assets` · `/assets/<id>` | Actifs amortis (linéaire). |
 
 ## ML — suggestions & analyse (Sprint 8, Phase 4)
