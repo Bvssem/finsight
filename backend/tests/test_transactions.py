@@ -348,3 +348,170 @@ class TestAuditTrail:
             )
         }
         assert {"transaction.create", "transaction.update", "transaction.delete"} <= actions
+
+
+class TestNoteSearch:
+    """Task 11: ``q`` substring search over the note, case- and accent-insensitive."""
+
+    def test_matches_case_and_accent_insensitively(
+        self, client: FlaskClient, auth_headers: dict[str, str]
+    ):
+        for note in ("Café latte à Paris", "Courses Monoprix", "Essence station SHELL"):
+            assert _create_transaction(client, auth_headers, note=note).status_code == 201
+
+        for query, expected_note in (
+            ("CAFE", "Café latte à Paris"),
+            ("café", "Café latte à Paris"),
+            ("A  paris", "Café latte à Paris"),
+            ("monoprix", "Courses Monoprix"),
+            ("Station shell", "Essence station SHELL"),
+        ):
+            body = client.get(
+                "/api/v1/transactions", query_string={"q": query}, headers=auth_headers
+            ).get_json()
+            assert [item["note"] for item in body["items"]] == [expected_note], query
+
+    def test_whitespace_is_collapsed_on_both_sides(
+        self, client: FlaskClient, auth_headers: dict[str, str]
+    ):
+        assert _create_transaction(client, auth_headers, note="Paiement   café").status_code == 201
+        body = client.get(
+            "/api/v1/transactions", query_string={"q": "paiement cafe"}, headers=auth_headers
+        ).get_json()
+        assert body["total"] == 1
+
+    def test_no_match_is_an_empty_page(self, client: FlaskClient, auth_headers: dict[str, str]):
+        assert _create_transaction(client, auth_headers, note="Courses").status_code == 201
+        body = client.get(
+            "/api/v1/transactions", query_string={"q": "zzz-inexistant"}, headers=auth_headers
+        ).get_json()
+        assert body["items"] == []
+        assert body["total"] == 0
+        assert body["total_pages"] == 0
+        assert body["page"] == 1
+
+    def test_regex_operators_are_escaped(self, client: FlaskClient, auth_headers: dict[str, str]):
+        note = "50% de réduction *spéciale* [2026]"
+        assert _create_transaction(client, auth_headers, note=note).status_code == 201
+        for query in ("50%", "[2026]", "*spéciale*", ".*"):
+            body = client.get(
+                "/api/v1/transactions", query_string={"q": query}, headers=auth_headers
+            ).get_json()
+            if query == ".*":
+                assert body["total"] == 0, "the wildcard must not match everything"
+            else:
+                assert body["total"] == 1, query
+
+    def test_combines_with_type_filter_and_pagination(
+        self, client: FlaskClient, auth_headers: dict[str, str]
+    ):
+        for index in range(5):
+            assert (
+                _create_transaction(
+                    client, auth_headers, note=f"Loyer appartement {index}", amount="10.000"
+                ).status_code
+                == 201
+            )
+        for index in range(2):
+            assert (
+                _create_transaction(
+                    client,
+                    auth_headers,
+                    type="income",
+                    note=f"Loyer perçu {index}",
+                    amount="20.000",
+                ).status_code
+                == 201
+            )
+
+        body = client.get(
+            "/api/v1/transactions",
+            query_string={"q": "loyer", "type": "expense", "page_size": 2},
+            headers=auth_headers,
+        ).get_json()
+        assert body["total"] == 5
+        assert body["total_pages"] == 3
+        assert len(body["items"]) == 2
+        assert all(item["type"] == "expense" for item in body["items"])
+
+        page2 = client.get(
+            "/api/v1/transactions",
+            query_string={"q": "loyer", "type": "expense", "page_size": 2, "page": 3},
+            headers=auth_headers,
+        ).get_json()
+        assert len(page2["items"]) == 1
+
+    def test_follows_note_updates(self, client: FlaskClient, auth_headers: dict[str, str]):
+        created = _create_transaction(client, auth_headers, note="Ancien libellé").get_json()
+
+        assert (
+            client.patch(
+                f"/api/v1/transactions/{created['id']}",
+                json={"note": "Nouveau libellé"},
+                headers=auth_headers,
+            ).status_code
+            == 200
+        )
+        assert (
+            client.get(
+                "/api/v1/transactions", query_string={"q": "ancien"}, headers=auth_headers
+            ).get_json()["total"]
+            == 0
+        )
+        assert (
+            client.get(
+                "/api/v1/transactions", query_string={"q": "nouveau"}, headers=auth_headers
+            ).get_json()["total"]
+            == 1
+        )
+
+    def test_covers_imported_transactions(self, client: FlaskClient, auth_headers: dict[str, str]):
+        import io
+
+        csv_bytes = (
+            "date,type,amount,category,note\n"
+            "2026-11-03,expense,15.500,Alimentation,Facture électricité STEG\n"
+        ).encode()
+        response = client.post(
+            "/api/v1/imports",
+            data={"file": (io.BytesIO(csv_bytes), "import.csv")},
+            headers=auth_headers,
+            content_type="multipart/form-data",
+        )
+        assert response.status_code == 201, response.get_json()
+
+        body = client.get(
+            "/api/v1/transactions", query_string={"q": "ELECTRICITE"}, headers=auth_headers
+        ).get_json()
+        assert body["total"] == 1
+        assert body["items"][0]["note"] == "Facture électricité STEG"
+
+    def test_does_not_match_notes_of_another_user(
+        self,
+        client: FlaskClient,
+        auth_headers: dict[str, str],
+        second_user_headers: dict[str, str],
+    ):
+        assert _create_transaction(client, auth_headers, note="secret-alpha").status_code == 201
+        assert (
+            _create_transaction(client, second_user_headers, note="secret-beta").status_code == 201
+        )
+
+        own = client.get(
+            "/api/v1/transactions", query_string={"q": "secret"}, headers=auth_headers
+        ).get_json()
+        assert [item["note"] for item in own["items"]] == ["secret-alpha"]
+
+        foreign = client.get(
+            "/api/v1/transactions", query_string={"q": "secret"}, headers=second_user_headers
+        ).get_json()
+        assert [item["note"] for item in foreign["items"]] == ["secret-beta"]
+
+    def test_blank_q_returns_everything(self, client: FlaskClient, auth_headers: dict[str, str]):
+        assert _create_transaction(client, auth_headers, note="Course").status_code == 201
+        assert _create_transaction(client, auth_headers).status_code == 201
+        for blank in ("", "   "):
+            body = client.get(
+                "/api/v1/transactions", query_string={"q": blank}, headers=auth_headers
+            ).get_json()
+            assert body["total"] == 2, repr(blank)

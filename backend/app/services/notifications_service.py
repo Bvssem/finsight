@@ -1,10 +1,16 @@
-"""Notifications service: budget alerts + the user's inbox (Sprint 8).
+"""Notifications service: budget alerts, anomaly alerts + the inbox.
 
-Evaluation model: after any transaction or budget change the API layer
-calls :meth:`evaluate_budgets`, which re-aggregates the current month's
-spend and, for every budget crossing its warning threshold or its limit,
-emits **at most one** notification per ``(budget, month, level)`` — the
-unique ``(user_id, dedupe_key)`` index makes the rule race-proof.
+Sprint 8 — after any transaction or budget change the API layer calls
+:meth:`evaluate_budgets`, which re-aggregates the current month's spend
+and, for every budget crossing its warning threshold or its limit, emits
+**at most one** notification per ``(budget, month, level)`` — the unique
+``(user_id, dedupe_key)`` index makes the rule race-proof.
+
+Task 8 — after a new expense is committed the API layer also calls
+:meth:`evaluate_anomaly`, which scores that one transaction with the same
+median/MAD detector as ``GET /ml/anomalies`` (same window, same constants)
+and notifies **at most once per transaction** (dedupe key
+``anomaly:<transaction_id>``) when the detector flags it.
 
 Resilience: evaluation failures are the caller's choice to absorb (the
 transaction itself was already committed); the API layer logs and moves on.
@@ -13,15 +19,18 @@ transaction itself was already committed); the API layer logs and moves on.
 from __future__ import annotations
 
 from collections.abc import Sequence
+from datetime import timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 from bson import ObjectId
+from bson.decimal128 import Decimal128
 
-from app.constants import ErrorCode
+from app.constants import ML_ANOMALY_WINDOW_DAYS, ErrorCode
 from app.core.errors import ApiError
 from app.core.money import format_amount, from_decimal128
 from app.core.tokens import utcnow
+from app.ml.anomaly import detect_anomalies
 from app.repositories.budgets import BudgetsRepository
 from app.repositories.categories import CategoriesRepository
 from app.repositories.notifications import (
@@ -29,6 +38,7 @@ from app.repositories.notifications import (
     NotificationsRepository,
 )
 from app.repositories.stats import StatsRepository
+from app.repositories.transactions import TransactionsRepository
 from app.schemas.budgets import current_month, month_bounds
 from app.schemas.notifications import (
     NotificationListQuery,
@@ -42,6 +52,7 @@ ZERO = Decimal("0.000")
 
 SETTINGS_BUDGET_ALERTS = "budget_alerts"
 SETTINGS_WEEKLY_REPORT = "weekly_report"
+SETTINGS_ANOMALY_ALERTS = "anomaly_alerts"
 
 
 class NotificationsService:
@@ -54,12 +65,14 @@ class NotificationsService:
         budgets: BudgetsRepository,
         categories: CategoriesRepository,
         stats: StatsRepository,
+        transactions: TransactionsRepository,
     ) -> None:
         self._notifications = notifications
         self._settings = settings
         self._budgets = budgets
         self._categories = categories
         self._stats = stats
+        self._transactions = transactions
 
     # ------------------------------------------------------------- evaluation
 
@@ -116,6 +129,62 @@ class NotificationsService:
                 created += 1
         return created
 
+    def evaluate_anomaly(self, *, user_id: ObjectId, transaction_id: ObjectId) -> int:
+        """Score one freshly created expense; notify when the detector flags it.
+
+        The exact same median/MAD detector, window and constants as
+        ``GET /ml/anomalies`` (Phase 4) decide: the transaction's own
+        category history inside ``ML_ANOMALY_WINDOW_DAYS`` days is the
+        baseline, and only a flagged verdict creates a notification. A
+        transaction can therefore be notified **at most once** — the
+        dedupe key ``anomaly:<transaction_id>`` and the unique
+        ``(user_id, dedupe_key)`` index enforce it even under concurrent
+        evaluations.
+
+        Returns:
+            The number of notifications created (0 or 1).
+        """
+        preferences = self._settings.find_for_user(user_id)
+        if preferences is not None and not preferences.get(SETTINGS_ANOMALY_ALERTS, True):
+            return 0
+
+        now = utcnow()
+        rows = self._transactions.expenses_since(
+            user_id, date_from=now - timedelta(days=ML_ANOMALY_WINDOW_DAYS)
+        )
+        prepared = [_with_decimal_amount(row) for row in rows]
+        anomaly = next(
+            (
+                record
+                for record in detect_anomalies(prepared)
+                if record["transaction_id"] == transaction_id
+            ),
+            None,
+        )
+        if anomaly is None:
+            return 0
+
+        dedupe_key = f"anomaly:{transaction_id}"
+        if self._already_raised(user_id, dedupe_key):
+            return 0
+
+        category = None
+        if anomaly.get("category_id") is not None:
+            hydrated = self._categories.find_by_ids_for_user(
+                user_id, [ObjectId(anomaly["category_id"])]
+            )
+            category = hydrated.get(str(anomaly["category_id"]))
+
+        stored = self._notifications.insert_if_new(
+            self._anomaly_alert_document(
+                user_id=user_id,
+                anomaly=anomaly,
+                category=category,
+                dedupe_key=dedupe_key,
+            )
+        )
+        return 1 if stored is not None else 0
+
     # ------------------------------------------------------------------ inbox
 
     def list(self, *, user_id: ObjectId, query: NotificationListQuery) -> dict[str, Any]:
@@ -169,6 +238,11 @@ class NotificationsService:
                 data.weekly_report
                 if data.weekly_report is not None
                 else current.get(SETTINGS_WEEKLY_REPORT, False)
+            ),
+            SETTINGS_ANOMALY_ALERTS: (
+                data.anomaly_alerts
+                if data.anomaly_alerts is not None
+                else current.get(SETTINGS_ANOMALY_ALERTS, True)
             ),
         }
         document = self._settings.upsert(user_id, fields)
@@ -271,3 +345,52 @@ class NotificationsService:
             "read_at": None,
             "created_at": utcnow(),
         }
+
+    def _anomaly_alert_document(
+        self,
+        *,
+        user_id: ObjectId,
+        anomaly: dict[str, Any],
+        category: dict[str, Any] | None,
+        dedupe_key: str,
+    ) -> dict[str, Any]:
+        """Build the notification document for one flagged expense."""
+        scope = category["name"] if category is not None else "Sans catégorie"
+        amount = anomaly["amount"]
+        median = anomaly["median"]
+        note = anomaly.get("note")
+        note_part = f" (« {note} »)" if note else ""
+        title = f"Dépense atypique — {scope}"
+        body = (
+            f"{format_amount(amount)} TND{note_part} : montant atypique pour "
+            f"{scope}, votre médiane habituelle est de {format_amount(median)} TND."
+        )
+        return {
+            "user_id": user_id,
+            "type": "anomaly_alert",
+            "title": title,
+            "body": body,
+            "data": {
+                "transaction_id": str(anomaly["transaction_id"]),
+                "category_id": (
+                    str(anomaly["category_id"]) if anomaly.get("category_id") else None
+                ),
+                "amount": format_amount(amount),
+                "median": format_amount(median),
+                "sample_size": anomaly["sample_size"],
+                "z_score": float(anomaly["z_score"]),
+                "severity": anomaly["severity"],
+            },
+            "dedupe_key": dedupe_key,
+            "read_at": None,
+            "created_at": utcnow(),
+        }
+
+
+def _with_decimal_amount(row: dict[str, Any]) -> dict[str, Any]:
+    """Copy a transaction row with its amount as a plain ``Decimal``."""
+    prepared = dict(row)
+    amount = prepared.get("amount")
+    if isinstance(amount, Decimal128):
+        prepared["amount"] = from_decimal128(amount)
+    return prepared

@@ -5,13 +5,20 @@ import {
   downloadAccountingPdf,
   downloadAccountingXlsx,
   fetchBalanceSheet,
+  fetchCashFlow,
   fetchIncomeStatement,
   fetchTrialBalance,
   fetchVatRates,
   fetchVatSummary,
   updateVatRates,
 } from "../api/accounting";
-import type { BalanceSheet, IncomeStatement, TrialBalance, VatSummary } from "../api/types";
+import type {
+  BalanceSheet,
+  CashFlow,
+  IncomeStatement,
+  TrialBalance,
+  VatSummary,
+} from "../api/types";
 import { AccountingScreen } from "../screens/accounting/AccountingScreen";
 import { ThemeProvider } from "../theme/ThemeProvider";
 
@@ -28,6 +35,7 @@ jest.mock("../api/accounting", () => ({
   fetchIncomeStatement: jest.fn(),
   fetchVatSummary: jest.fn(),
   fetchTrialBalance: jest.fn(),
+  fetchCashFlow: jest.fn(),
   fetchVatRates: jest.fn(),
   updateVatRates: jest.fn(),
   downloadAccountingXlsx: jest.fn(),
@@ -38,6 +46,7 @@ const mockedBalance = jest.mocked(fetchBalanceSheet);
 const mockedIncome = jest.mocked(fetchIncomeStatement);
 const mockedVat = jest.mocked(fetchVatSummary);
 const mockedTrial = jest.mocked(fetchTrialBalance);
+const mockedCashFlow = jest.mocked(fetchCashFlow);
 const mockedRates = jest.mocked(fetchVatRates);
 const mockedUpdateRates = jest.mocked(updateVatRates);
 const mockedDownload = jest.mocked(downloadAccountingXlsx);
@@ -119,6 +128,33 @@ function trial(): TrialBalance {
   };
 }
 
+function cashFlow(): CashFlow {
+  return {
+    month: "2026-12",
+    monthTitle: "décembre 2026",
+    currency: "TND",
+    openingBalance: "500.000",
+    closingBalance: "1500.000",
+    months: [
+      {
+        month: "2026-06",
+        monthTitle: "juin 2026",
+        inflow: "0.000",
+        outflow: "75.000",
+        net: "-75.000",
+        closing: "1500.000",
+      },
+    ],
+    forecast: {
+      month: "2026-12",
+      monthTitle: "décembre 2026",
+      method: "mean_net_flow_6m",
+      netFlow: "166.667",
+      expectedClosing: "1666.667",
+    },
+  };
+}
+
 async function renderScreen() {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
@@ -139,6 +175,7 @@ describe("AccountingScreen", () => {
     mockedIncome.mockResolvedValue(income());
     mockedVat.mockResolvedValue(vat());
     mockedTrial.mockResolvedValue(trial());
+    mockedCashFlow.mockResolvedValue(cashFlow());
     mockedRates.mockResolvedValue([7, 13, 19]);
   });
 
@@ -205,6 +242,51 @@ describe("AccountingScreen", () => {
     // Total débits and total crédits both render the same 1 345,000 TND.
     expect(getAllByText("1\u00A0345,000 TND").length).toBe(2);
     expect(getByText("Équilibrée : total débits = total crédits")).toBeOnTheScreen();
+  });
+
+  it("renders the cash-flow section with the forecast and its method", async () => {
+    const { getByText } = await renderScreen();
+
+    await waitFor(() => {
+      expect(getByText("Trésorerie (caisse et banques)")).toBeOnTheScreen();
+    });
+    expect(getByText("juin 2026")).toBeOnTheScreen();
+    expect(getByText("Prévision décembre 2026")).toBeOnTheScreen();
+    expect(getByText(/Flux net estimé : 166,667 TND/)).toBeOnTheScreen();
+    expect(getByText(/moyenne arithmétique des flux nets des 6 mois précédents/)).toBeOnTheScreen();
+  });
+
+  it("exports the cash-flow report as Excel and PDF", async () => {
+    mockedDownload.mockResolvedValue({
+      bytes: new ArrayBuffer(8),
+      filename: "tresorerie-2026-12.xlsx",
+    });
+    mockedDownloadPdf.mockResolvedValue({
+      bytes: new ArrayBuffer(8),
+      filename: "tresorerie-2026-12.pdf",
+    });
+    const user = userEvent.setup();
+    const { getByText } = await renderScreen();
+
+    await waitFor(() => {
+      expect(getByText("Exporter la trésorerie (Excel)")).toBeOnTheScreen();
+    });
+    await user.press(getByText("Exporter la trésorerie (Excel)"));
+    await waitFor(() => {
+      expect(mockedDownload).toHaveBeenCalledWith(
+        "tresorerie",
+        expect.any(Number),
+        expect.any(String),
+      );
+    });
+    await user.press(getByText("Exporter la trésorerie (PDF)"));
+    await waitFor(() => {
+      expect(mockedDownloadPdf).toHaveBeenCalledWith(
+        "tresorerie",
+        expect.any(Number),
+        expect.any(String),
+      );
+    });
   });
 
   it("exports the balance sheet as a PDF", async () => {

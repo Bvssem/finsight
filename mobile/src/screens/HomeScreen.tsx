@@ -236,6 +236,19 @@ export function HomeScreen({ navigation }: { navigation?: HomeNavigationProp }) 
               {t("home.insightsLink")}
             </Text>
           </Pressable>
+          <Pressable
+            onPress={() => navigation.navigate("Assistant")}
+            accessibilityRole="button"
+            accessibilityLabel={t("home.assistantLink")}
+            style={[
+              styles.quickLink,
+              { backgroundColor: colors.surface, borderColor: colors.border },
+            ]}
+          >
+            <Text style={[styles.quickLinkText, { color: colors.text }]}>
+              {t("home.assistantLink")}
+            </Text>
+          </Pressable>
         </View>
       ) : null}
     </Screen>

@@ -29,6 +29,7 @@ from app.api.v1 import (  # noqa: E402
     accounts,
     admin,
     assets,
+    assistant,
     auth,
     bank,
     branches,
@@ -36,12 +37,14 @@ from app.api.v1 import (  # noqa: E402
     categories,
     documents,
     entities,
+    expense_reports,
     imports,
     journal,
     ml,
     notifications,
     receipts,
     reports,
+    scope,
     stats,
     sync,
     transactions,
@@ -52,6 +55,7 @@ api_v1_bp.register_blueprint(accounts.bp)
 api_v1_bp.register_blueprint(accounting.bp)
 api_v1_bp.register_blueprint(admin.bp)
 api_v1_bp.register_blueprint(assets.bp)
+api_v1_bp.register_blueprint(assistant.bp)
 api_v1_bp.register_blueprint(auth.bp)
 api_v1_bp.register_blueprint(bank.bp)
 api_v1_bp.register_blueprint(branches.bp)
@@ -59,12 +63,14 @@ api_v1_bp.register_blueprint(budgets.bp)
 api_v1_bp.register_blueprint(categories.bp)
 api_v1_bp.register_blueprint(documents.bp)
 api_v1_bp.register_blueprint(entities.bp)
+api_v1_bp.register_blueprint(expense_reports.bp)
 api_v1_bp.register_blueprint(imports.bp)
 api_v1_bp.register_blueprint(journal.bp)
 api_v1_bp.register_blueprint(ml.bp)
 api_v1_bp.register_blueprint(notifications.bp)
 api_v1_bp.register_blueprint(receipts.bp)
 api_v1_bp.register_blueprint(reports.bp)
+api_v1_bp.register_blueprint(scope.bp)
 api_v1_bp.register_blueprint(stats.bp)
 api_v1_bp.register_blueprint(sync.bp)
 api_v1_bp.register_blueprint(transactions.bp)

@@ -11,8 +11,15 @@ import { MongoMemoryServer } from "mongodb-memory-server";
 const port = Number(process.env.TEST_MONGO_PORT ?? 27017);
 const uriHost = process.env.TEST_MONGO_HOST ?? "127.0.0.1";
 
+// Cap WiredTiger's cache. The default (50 % of RAM − 1 GB) lets a full test
+// run balloon mongod's RSS past small dev containers' memory limit, where the
+// OOM killer then reaps it mid-suite (pymongo surfaces AutoReconnect and the
+// remaining tests error out). The test data is tiny — 256 MiB is plenty.
+// CI is unaffected (GitHub Actions uses a MongoDB service container).
+const MONGOD_ARGS = ["--wiredTigerCacheSizeGB", "0.25"];
+
 const mongod = await MongoMemoryServer.create({
-  instance: { port, ip: uriHost },
+  instance: { port, ip: uriHost, args: MONGOD_ARGS },
 });
 
 console.log(`test-mongo ready on ${mongod.getUri()}`);

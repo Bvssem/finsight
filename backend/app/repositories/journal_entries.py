@@ -128,6 +128,36 @@ class JournalEntriesRepository(BaseRepository):
             )
         )
 
+    def monthly_flows(
+        self,
+        user_id: ObjectId,
+        account_ids: list[ObjectId],
+        date_from: datetime,
+        date_to: datetime,
+    ) -> dict[str, tuple[Any, Any]]:
+        """Debit/credit sums of the given accounts per UTC month (``YYYY-MM``).
+
+        Only ``[date_from, date_to)`` is read. Returns ``{month: (debit, credit)}``
+        as Decimal128 values; months without movements are absent.
+        """
+        if not account_ids:
+            return {}
+        rows = self._collection.aggregate(
+            [
+                {"$match": {"user_id": user_id, "date": {"$gte": date_from, "$lt": date_to}}},
+                {"$unwind": "$lines"},
+                {"$match": {"lines.account_id": {"$in": account_ids}}},
+                {
+                    "$group": {
+                        "_id": {"$dateToString": {"format": "%Y-%m", "date": "$date"}},
+                        "debit": {"$sum": "$lines.debit"},
+                        "credit": {"$sum": "$lines.credit"},
+                    }
+                },
+            ]
+        )
+        return {row["_id"]: (row["debit"], row["credit"]) for row in rows}
+
     def vat_by_account_month(
         self, user_id: ObjectId, date_from: datetime, date_to: datetime
     ) -> list[dict[str, Any]]:

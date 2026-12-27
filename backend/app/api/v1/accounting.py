@@ -400,3 +400,86 @@ def update_vat_rates():
         user_id=ObjectId(get_jwt_identity()), rates=payload.rates, request=request
     )
     return jsonify(result), 200
+
+
+@bp.get("/cash-flow")
+@jwt_required()
+def cash_flow():
+    """Cash-flow report: 6 complete months before ``month`` + a naive forecast
+    ---
+    tags: [Accounting]
+    security: [{bearerAuth: []}]
+    parameters:
+      - {in: query, name: month, type: string, required: false, example: "2026-12",
+         description: "Reference month YYYY-MM (forecast month); default = current month."}
+    responses:
+      200:
+        description: >
+            Monthly inflow/outflow/net/closing of the cash and bank accounts, the
+            opening and closing balances, and ``forecast`` = arithmetic mean of the
+            six net flows (method ``mean_net_flow_6m``).
+      401: {description: unauthorized}
+      422: {description: validation_error (bad month)}
+    """
+    query = MonthQuery.model_validate(request.args.to_dict())
+    from app.schemas.budgets import current_month
+
+    month = query.month or current_month()
+    result = get_accounting_service().cash_flow(user_id=ObjectId(get_jwt_identity()), month=month)
+    return jsonify(result), 200
+
+
+@bp.get("/cash-flow.xlsx")
+@jwt_required()
+def cash_flow_xlsx():
+    """The cash-flow report as an Excel workbook
+    ---
+    tags: [Accounting]
+    security: [{bearerAuth: []}]
+    parameters:
+      - {in: query, name: month, type: string, required: false, example: "2026-12"}
+    produces: [application/vnd.openxmlformats-officedocument.spreadsheetml.sheet]
+    responses:
+      200: {description: The workbook bytes (attachment).}
+      401: {description: unauthorized}
+      422: {description: validation_error (bad month)}
+    """
+    query = MonthQuery.model_validate(request.args.to_dict())
+    from app.schemas.budgets import current_month
+
+    month = query.month or current_month()
+    payload = get_accounting_service().cash_flow_xlsx(
+        user_id=ObjectId(get_jwt_identity()), month=month, request=request
+    )
+    response = Response(
+        payload,
+        mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
+    response.headers["Content-Disposition"] = f'attachment; filename="tresorerie-{month}.xlsx"'
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
+
+
+@bp.get("/cash-flow.pdf")
+@jwt_required()
+def cash_flow_pdf():
+    """The cash-flow report as a printable PDF
+    ---
+    tags: [Accounting]
+    security: [{bearerAuth: []}]
+    parameters:
+      - {in: query, name: month, type: string, required: false, example: "2026-12"}
+    produces: [application/pdf]
+    responses:
+      200: {description: The PDF bytes (attachment).}
+      401: {description: unauthorized}
+      422: {description: validation_error (bad month)}
+    """
+    query = MonthQuery.model_validate(request.args.to_dict())
+    from app.schemas.budgets import current_month
+
+    month = query.month or current_month()
+    payload = get_accounting_service().cash_flow_pdf(
+        user_id=ObjectId(get_jwt_identity()), month=month, request=request
+    )
+    return _pdf_response(payload, f"tresorerie-{month}.pdf")

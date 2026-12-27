@@ -60,15 +60,30 @@ export function markAllNotificationsRead(): Promise<{ markedRead: number }> {
 
 /** Fetches the notification preferences (defaults when never customized). */
 export function fetchNotificationSettings(): Promise<NotificationSettings> {
-  return apiGet<NotificationSettings>("/api/v1/notifications/settings");
+  return apiGet<ApiNotificationSettingsDto>("/api/v1/notifications/settings").then((dto) => ({
+    budgetAlerts: dto.budget_alerts,
+    weeklyReport: dto.weekly_report,
+    anomalyAlerts: dto.anomaly_alerts,
+  }));
 }
 
 /** Updates the notification preferences (partial). */
 export function updateNotificationSettings(
   changes: Partial<NotificationSettings>,
 ): Promise<NotificationSettings> {
-  return apiPut<NotificationSettings>("/api/v1/notifications/settings", {
+  return apiPut<ApiNotificationSettingsDto>("/api/v1/notifications/settings", {
     ...(changes.budgetAlerts !== undefined ? { budget_alerts: changes.budgetAlerts } : {}),
     ...(changes.weeklyReport !== undefined ? { weekly_report: changes.weeklyReport } : {}),
-  });
+    ...(changes.anomalyAlerts !== undefined ? { anomaly_alerts: changes.anomalyAlerts } : {}),
+  }).then((dto) => ({
+    budgetAlerts: dto.budget_alerts,
+    weeklyReport: dto.weekly_report,
+    anomalyAlerts: dto.anomaly_alerts,
+  }));
+}
+
+interface ApiNotificationSettingsDto {
+  budget_alerts: boolean;
+  weekly_report: boolean;
+  anomaly_alerts: boolean;
 }

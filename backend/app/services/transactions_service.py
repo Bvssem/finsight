@@ -20,6 +20,7 @@ from app.core.money import to_decimal128
 from app.core.tokens import utcnow
 from app.repositories.accounts import AccountsRepository
 from app.repositories.categories import CategoriesRepository
+from app.repositories.expense_reports import ExpenseReportsRepository
 from app.repositories.transactions import TransactionsRepository
 from app.schemas.transactions import (
     TransactionCreate,
@@ -39,11 +40,15 @@ class TransactionService:
         categories: CategoriesRepository,
         accounts: AccountsRepository,
         audit: AuditService,
+        expense_reports: ExpenseReportsRepository | None = None,
     ) -> None:
         self._transactions = transactions
         self._categories = categories
         self._accounts = accounts
         self._audit = audit
+        # Optional so non-HTTP construction sites (tests, tooling) stay
+        # simple; the app wiring always provides it (Phase 7 deletion guard).
+        self._expense_reports = expense_reports
 
     # ------------------------------------------------------------------ create
 
@@ -65,7 +70,7 @@ class TransactionService:
         account_id = self._resolve_account(user_id, data.account_id)
 
         now = utcnow()
-        document = {
+        document: dict[str, Any] = {
             "user_id": user_id,
             "type": data.type,
             "amount": to_decimal128(data.amount),
@@ -78,8 +83,16 @@ class TransactionService:
             "updated_at": now,
             "version": 1,
         }
+        if data.scope is not None:
+            document["scope"] = data.scope
         if client_uuid is not None:
             document["client_uuid"] = client_uuid
+        if data.latitude is not None:
+            # The schema guarantees the pair is complete and in range.
+            # Coordinates are quasi-identifiers: they are deliberately NOT
+            # written to the audit log (only the field names are).
+            document["latitude"] = data.latitude
+            document["longitude"] = data.longitude
         transaction = self._transactions.insert(document)
         self._audit.log(
             AuditAction.TRANSACTION_CREATE,
@@ -108,6 +121,9 @@ class TransactionService:
             account_id=ObjectId(query.account_id) if query.account_id else None,
             date_from=query.date_from,
             date_to=query.date_to,
+            scope=query.scope,
+            has_location=query.has_location,
+            q=query.q,
             page=query.page,
             page_size=page_size,
         )
@@ -156,6 +172,19 @@ class TransactionService:
             fields["note"] = data.note
         if "date" in provided and data.date is not None:
             fields["date"] = data.date.replace(microsecond=0)
+        if "scope" in provided:
+            # Explicit set, clear (""/null) or keep — mirrors account_id rules.
+            fields["scope"] = data.scope
+
+        # The schema guarantees the pair rule; ``None``/``None`` clears.
+        # Like ``note``, an identical pair is not written (no version bump on
+        # a no-op edit). Coordinate values are never audited (quasi-identifiers).
+        location_touched = "latitude" in provided or "longitude" in provided
+        if location_touched and (
+            data.latitude != existing.get("latitude") or data.longitude != existing.get("longitude")
+        ):
+            fields["latitude"] = data.latitude
+            fields["longitude"] = data.longitude
 
         if not fields:
             return self._serialize(user_id, existing)  # no-op keeps the version
@@ -174,6 +203,18 @@ class TransactionService:
     # ------------------------------------------------------------------ delete
 
     def delete(self, *, user_id: ObjectId, transaction_id: ObjectId, request: Request) -> None:
+        # Phase 7: a transaction referenced by a non-rejected expense report
+        # is part of a pending/decided note de frais — it must be removed from
+        # the report (or the report deleted) first.
+        if self._expense_reports is not None:
+            report = self._expense_reports.find_non_rejected_containing(user_id, transaction_id)
+            if report is not None:
+                raise ApiError(
+                    409,
+                    ErrorCode.TRANSACTION_IN_EXPENSE_REPORT,
+                    "The transaction is part of an expense report.",
+                    details={"report_id": str(report["_id"]), "report_title": report["title"]},
+                )
         deleted = self._transactions.delete_for_user(transaction_id, user_id)
         if not deleted:
             raise ApiError(404, ErrorCode.NOT_FOUND, "Transaction not found.")

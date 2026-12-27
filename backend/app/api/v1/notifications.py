@@ -126,6 +126,7 @@ def get_settings():
           properties:
             budget_alerts: {type: boolean, example: true}
             weekly_report: {type: boolean, example: false}
+            anomaly_alerts: {type: boolean, example: true}
       401: {description: unauthorized}
     """
     return (
@@ -150,6 +151,7 @@ def update_settings():
             properties:
               budget_alerts: {type: boolean, example: false}
               weekly_report: {type: boolean, example: true}
+              anomaly_alerts: {type: boolean, example: false}
     responses:
       200:
         description: The final preferences.
@@ -158,6 +160,7 @@ def update_settings():
           properties:
             budget_alerts: {type: boolean}
             weekly_report: {type: boolean}
+            anomaly_alerts: {type: boolean}
       401: {description: unauthorized}
       422: {description: validation_error}
     """

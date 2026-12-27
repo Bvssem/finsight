@@ -63,6 +63,9 @@ export function toAuthTokens(dto: AuthTokensDto): AuthTokens {
 
 export type TransactionType = "income" | "expense";
 
+/** Optional transaction scope (task 9): personal vs professional usage. */
+export type TransactionScope = "personal" | "professional";
+
 export interface ApiCategoryDto {
   id: string;
   name: string;
@@ -105,6 +108,12 @@ export interface ApiTransactionDto {
   date: string;
   created_at: string;
   version: number;
+  /** Optional usage scope (task 9); null when the user never set one. */
+  scope: TransactionScope | null;
+
+  /** Optional WGS84 coordinates (decimal degrees); null when unlocated. */
+  latitude: number | null;
+  longitude: number | null;
 }
 
 /** camelCase application-side transaction model. */
@@ -119,6 +128,11 @@ export interface Transaction {
   date: string;
   createdAt: string;
   version: number;
+  scope: TransactionScope | null;
+
+  /** Optional WGS84 coordinates (decimal degrees); null when unlocated. */
+  latitude: number | null;
+  longitude: number | null;
 }
 
 export interface ApiTransactionListDto {
@@ -149,6 +163,10 @@ export function toTransaction(dto: ApiTransactionDto): Transaction {
     date: dto.date,
     createdAt: dto.created_at,
     version: dto.version,
+    scope: dto.scope,
+
+    latitude: dto.latitude,
+    longitude: dto.longitude,
   };
 }
 
@@ -607,8 +625,20 @@ export interface DocumentItem {
   size: number;
   sha256: string;
   transactionId: string | null;
+  /** User tags (Task 11), case preserved as typed. */
+  tags: string[];
+  /** Retention flag: keep this document for accounting (Task 11). */
+  retention: boolean;
   uploadedAt: string;
   draft: ReceiptDraft | null;
+}
+
+export interface DocumentList {
+  items: DocumentItem[];
+  page: number;
+  pageSize: number;
+  total: number;
+  totalPages: number;
 }
 
 // --- Receipt OCR (Sprint 6) ----------------------------------------------
@@ -668,6 +698,49 @@ export interface ExpenseReport {
   count: number;
   categories: ReportCategoryLine[];
   generatedAt: string;
+}
+
+// --- Expense reports / notes de frais (Phase 7) -----------------------------
+
+export type ExpenseReportStatus = "draft" | "submitted" | "approved" | "rejected";
+
+/** One transaction referenced by a note de frais (detail view). */
+export interface ExpenseReportLine {
+  id: string;
+  date: string | null;
+  /** 3-decimal TND string; null when the transaction was deleted. */
+  amount: string | null;
+  note: string | null;
+  category: string | null;
+  categoryColor: string | null;
+  missing: boolean;
+}
+
+export interface ExpenseReportItem {
+  id: string;
+  title: string;
+  period: string | null;
+  status: ExpenseReportStatus;
+  transactionCount: number;
+  /** Server-computed total, 3-decimal TND string. */
+  total: string;
+  createdAt: string;
+  updatedAt: string;
+  version: number;
+  submittedAt: string | null;
+  decidedAt: string | null;
+  decidedBy: string | null;
+  rejectionReason: string | null;
+  /** Embedded lines in the detail view; null in list items. */
+  transactions: ExpenseReportLine[] | null;
+}
+
+export interface ExpenseReportList {
+  items: ExpenseReportItem[];
+  page: number;
+  pageSize: number;
+  total: number;
+  totalPages: number;
 }
 
 // --- Accounting (Sprint 7) --------------------------------------------------
@@ -783,6 +856,34 @@ export interface TrialBalance {
   balanced: boolean;
 }
 
+export interface CashFlowMonth {
+  month: string;
+  monthTitle: string;
+  inflow: string;
+  outflow: string;
+  net: string;
+  closing: string;
+}
+
+export interface CashFlowForecast {
+  month: string;
+  monthTitle: string;
+  method: string;
+  netFlow: string;
+  expectedClosing: string;
+}
+
+/** Phase 7 (F10): cash-flow of the cash/bank accounts + naive forecast. */
+export interface CashFlow {
+  month: string;
+  monthTitle: string;
+  currency: string;
+  openingBalance: string;
+  closingBalance: string;
+  months: CashFlowMonth[];
+  forecast: CashFlowForecast;
+}
+
 // --- Assets (Sprint 7) --------------------------------------------------------
 
 export interface Asset {
@@ -821,6 +922,78 @@ export interface NotificationList {
 export interface NotificationSettings {
   budgetAlerts: boolean;
   weeklyReport: boolean;
+  anomalyAlerts: boolean;
+}
+
+/** Financial assistant (Task 8): the five structured question types. */
+export type AssistantQuestionType =
+  "total_by_category" | "biggest_expense" | "budget_status" | "month_over_month" | "top_merchants";
+
+/** One asked question (period applies to the three period questions). */
+export interface AssistantAskRequest {
+  type: AssistantQuestionType;
+  period?: string;
+}
+
+/** One label/value row rendered under an assistant answer. */
+export interface AssistantFigureRow {
+  label: string;
+  value: string;
+}
+
+/** Answer of POST /assistant/ask: a French sentence + the figures used. */
+export interface AssistantAnswer {
+  type: AssistantQuestionType;
+  period: string | null;
+  answer: string;
+  figures: {
+    period?: string;
+    total?: string;
+    currentTotal?: string;
+    previousMonth?: string;
+    previousTotal?: string;
+    difference?: string;
+    differencePercent?: string | null;
+    categories?: AssistantCategoryFigure[];
+    transaction?: AssistantTransactionFigure | null;
+    budgets?: AssistantBudgetFigure[];
+    merchants?: AssistantMerchantFigure[];
+  };
+}
+
+/** total_by_category figures: one category bucket of the month. */
+export interface AssistantCategoryFigure {
+  categoryId: string | null;
+  name: string;
+  total: string;
+  count: number;
+}
+
+/** biggest_expense figures: the located transaction (null when empty). */
+export interface AssistantTransactionFigure {
+  transactionId: string;
+  amount: string;
+  categoryId: string | null;
+  categoryName: string;
+  note: string | null;
+  date: string;
+}
+
+/** budget_status figures: where one budget stands. */
+export interface AssistantBudgetFigure {
+  budgetId: string;
+  categoryId: string | null;
+  name: string;
+  spent: string;
+  limit: string;
+  state: string;
+}
+
+/** top_merchants figures: one merchant (a normalized note) with its total. */
+export interface AssistantMerchantFigure {
+  label: string;
+  total: string;
+  count: number;
 }
 
 /** One bank branch / ATM with its distance from the user (demo catalog). */

@@ -1,7 +1,7 @@
 /** ML category suggestions for the transaction form (Sprint 8). */
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { suggestCategories } from "../api/ml";
+import { suggestCategories, suggestScope } from "../api/ml";
 import type { TransactionType } from "../api/types";
 
 /** Returns a value that only updates after `delayMs` of stability. */
@@ -42,5 +42,29 @@ export function useCategorySuggestions(
     ...query,
     suggestions: query.data?.items ?? [],
     trained: query.data?.trained ?? false,
+  };
+}
+
+/**
+ * Debounced scope suggestion for the note being typed (task 9).
+ *
+ * Fires for stable notes of 3+ characters; `scope` is null when neither the
+ * per-user model nor the keyword rules were confident enough (the form then
+ * shows no suggestion and lets the user pick by hand).
+ */
+export function useScopeSuggestion(note: string, debounceMs = 500) {
+  const debouncedNote = useDebouncedValue(note.trim(), debounceMs);
+  const enabled = debouncedNote.length >= 3;
+
+  const query = useQuery({
+    queryKey: ["ml", "scope-suggest", debouncedNote],
+    queryFn: () => suggestScope(debouncedNote),
+    enabled,
+    staleTime: 30_000,
+  });
+
+  return {
+    ...query,
+    suggestion: query.data ?? null,
   };
 }

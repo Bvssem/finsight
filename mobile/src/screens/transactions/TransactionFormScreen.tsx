@@ -1,20 +1,24 @@
 /**
  * Transaction entry form (create + edit) — French UI, React Hook Form + zod.
  * Amounts accept the French decimal comma and are sent with exactly 3
- * decimals; the date field uses DD/MM/YYYY.
+ * decimals; the date field uses DD/MM/YYYY. Task 10: an optional location
+ * can be attached with expo-location (foreground permission asked on tap,
+ * never on mount) and is removed as easily as it was captured.
  */
 import { zodResolver } from "@hookform/resolvers/zod";
+import * as Location from "expo-location";
 import { Controller, useForm, useWatch } from "react-hook-form";
+import { useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 import { z } from "zod";
-import type { TransactionType } from "../../api/types";
+import type { TransactionScope, TransactionType } from "../../api/types";
 import { Button } from "../../components/ui/Button";
 import { ErrorBanner } from "../../components/ui/ErrorBanner";
 import { Screen } from "../../components/ui/Screen";
 import { TextField } from "../../components/ui/TextField";
 import { useAccounts } from "../../hooks/useAccounts";
 import { useCategories } from "../../hooks/useCategories";
-import { useCategorySuggestions } from "../../hooks/useMl";
+import { useCategorySuggestions, useScopeSuggestion } from "../../hooks/useMl";
 import {
   useCreateTransaction,
   useTransaction,
@@ -47,9 +51,17 @@ const transactionSchema = z.object({
     .refine((value) => isValidFrDate(value), {
       error: t("transactionForm.validation.dateInvalid"),
     }),
+  // "none" is the in-form representation of "no scope" (task 9).
+  scope: z.enum(["none", "personal", "professional"]),
 });
 
 type TransactionFormValues = z.infer<typeof transactionSchema>;
+
+/** A captured WGS84 position (always a complete pair). */
+export interface LocationValue {
+  lat: number;
+  lng: number;
+}
 
 export function TransactionFormScreen({ navigation, route }: TransactionFormScreenProps) {
   const transactionId = route.params?.transactionId;
@@ -89,12 +101,18 @@ export function TransactionFormScreen({ navigation, route }: TransactionFormScre
         accountId: existing?.account?.id ?? "",
         note: existing?.note ?? "",
         date: existing ? isoToFrDate(existing.date) : "",
+        scope: existing?.scope ?? "none",
       }}
+      defaultLocation={
+        existing?.latitude != null && existing?.longitude != null
+          ? { lat: existing.latitude, lng: existing.longitude }
+          : null
+      }
       categories={categoriesQuery.data ?? []}
       categoriesLoading={categoriesQuery.isPending}
       accounts={accountsQuery.data?.items ?? []}
       submitting={createMutation.isPending || updateMutation.isPending}
-      onSubmit={(values) => {
+      onSubmit={(values, location) => {
         const payload = {
           type: values.type,
           amount: toApiAmount(parseAmountInput(values.amount) as number),
@@ -102,6 +120,10 @@ export function TransactionFormScreen({ navigation, route }: TransactionFormScre
           accountId: values.accountId === "" ? null : values.accountId,
           note: values.note.trim() === "" ? null : values.note.trim(),
           date: frDateToIso(values.date),
+          scope: values.scope === "none" ? null : values.scope,
+
+          latitude: location === null ? null : location.lat,
+          longitude: location === null ? null : location.lng,
         };
         if (editing) {
           return updateMutation.mutateAsync({ id: transactionId as string, changes: payload });
@@ -122,14 +144,22 @@ interface FormProps {
   editing: boolean;
   transactionId?: string;
   defaultValues: TransactionFormValues;
+  defaultLocation: LocationValue | null;
   categories: { id: string; name: string; kind: TransactionType; color: string }[];
   categoriesLoading: boolean;
   accounts: { id: string; name: string; type: string }[];
   submitting: boolean;
-  onSubmit: (values: TransactionFormValues) => Promise<unknown>;
+  onSubmit: (values: TransactionFormValues, location: LocationValue | null) => Promise<unknown>;
   serverError: string | null;
   onDone: () => void;
 }
+
+/** Scope chip options (task 9); "none" maps to no scope on submit. */
+const SCOPE_OPTIONS: { key: "none" | TransactionScope; label: string }[] = [
+  { key: "none", label: t("ml.scope.none") },
+  { key: "personal", label: t("ml.scope.personal") },
+  { key: "professional", label: t("ml.scope.professional") },
+];
 
 function TransactionForm(props: FormProps) {
   const { colors } = useTheme();
@@ -143,8 +173,34 @@ function TransactionForm(props: FormProps) {
     defaultValues: props.defaultValues,
   });
 
+  // Optional location (Task 10): captured as an atomic pair from
+  // expo-location, kept outside react-hook-form because it has no typed
+  // input field — the capture/clear buttons are the whole editing surface.
+  const [location, setLocation] = useState<LocationValue | null>(props.defaultLocation);
+  const [locationError, setLocationError] = useState<string | null>(null);
+  const [locating, setLocating] = useState(false);
+
+  async function captureLocation() {
+    setLocationError(null);
+    setLocating(true);
+    try {
+      const permission = await Location.requestForegroundPermissionsAsync();
+      if (!permission.granted) {
+        setLocationError(t("transactionForm.location.permissionDenied"));
+        return;
+      }
+      const position = await Location.getCurrentPositionAsync({});
+      setLocation({ lat: position.coords.latitude, lng: position.coords.longitude });
+    } catch {
+      setLocationError(t("transactionForm.location.unavailable"));
+    } finally {
+      setLocating(false);
+    }
+  }
+
   const selectedType = useWatch({ control, name: "type" });
   const noteValue = useWatch({ control, name: "note" });
+  const scopeValue = useWatch({ control, name: "scope" });
   const relevantCategories = props.categories.filter((c) => c.kind === selectedType);
 
   // ML smart categorization (Sprint 8): debounced suggestions for the note
@@ -154,9 +210,17 @@ function TransactionForm(props: FormProps) {
     ? mlQuery.suggestions.filter((item) => item.kind === selectedType)
     : [];
 
+  // Scope suggestion (task 9): appears while no scope is chosen yet; tapping
+  // it applies the suggestion, picking a chip by hand is the correction.
+  const scopeQuery = useScopeSuggestion(noteValue ?? "");
+  const scopeSuggestion =
+    scopeValue === "none" && scopeQuery.suggestion !== null && scopeQuery.suggestion.scope !== null
+      ? scopeQuery.suggestion
+      : null;
+
   const submit = handleSubmit(async (values) => {
     try {
-      await props.onSubmit(values);
+      await props.onSubmit(values, location);
       props.onDone();
     } catch {
       // Server errors surface through the mutation state (serverError banner);
@@ -369,6 +433,99 @@ function TransactionForm(props: FormProps) {
           )}
         />
 
+        <Text style={[styles.label, { color: colors.text }]}>{t("ml.scope.label")}</Text>
+        <Controller
+          control={control}
+          name="scope"
+          render={({ field: { onChange, value } }) => (
+            <View style={styles.categoryWrap}>
+              {SCOPE_OPTIONS.map((option) => {
+                const active = value === option.key;
+                return (
+                  <Pressable
+                    key={option.key}
+                    onPress={() => onChange(option.key)}
+                    accessibilityRole="button"
+                    accessibilityLabel={option.label}
+                    accessibilityState={{ selected: active }}
+                    style={[
+                      styles.categoryChip,
+                      {
+                        backgroundColor: active ? colors.primaryMuted : colors.surface,
+                        borderColor: active ? colors.primary : colors.border,
+                      },
+                    ]}
+                  >
+                    <Text style={{ color: colors.text, fontSize: 13 }}>{option.label}</Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          )}
+        />
+        {scopeSuggestion !== null ? (
+          <View style={styles.suggestionRow}>
+            <Text style={{ color: colors.textMuted, fontSize: 12 }}>
+              {t("ml.scope.suggestion")}
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t("ml.scope.applySuggestion")}
+              onPress={() => setValue("scope", scopeSuggestion.scope as TransactionScope)}
+              style={[
+                styles.suggestionChip,
+                {
+                  backgroundColor:
+                    scopeSuggestion.scope === "professional" ? colors.primary : colors.success,
+                },
+              ]}
+            >
+              <Text style={{ color: "#FFFFFF", fontSize: 12 }}>
+                {`${scopeLabel(scopeSuggestion.scope as TransactionScope)} · ${Math.round(
+                  (scopeSuggestion.confidence ?? 0) * 100,
+                )} %`}
+              </Text>
+            </Pressable>
+          </View>
+        ) : null}
+
+        <Text style={[styles.label, { color: colors.text }]}>
+          {t("transactionForm.location.label")}
+        </Text>
+        {location === null ? (
+          <Button
+            title={t("transactionForm.location.capture")}
+            onPress={() => void captureLocation()}
+            loading={locating}
+            variant="secondary"
+          />
+        ) : (
+          <View style={styles.locationRow}>
+            <View
+              style={[styles.locationChip, { backgroundColor: colors.primaryMuted }]}
+              accessibilityLabel={t("transactionForm.location.captured")}
+            >
+              <Text style={{ color: colors.text, fontSize: 13 }}>
+                {`${location.lat.toFixed(4)}, ${location.lng.toFixed(4)}`}
+              </Text>
+            </View>
+            <Pressable
+              onPress={() => setLocation(null)}
+              accessibilityRole="button"
+              accessibilityLabel={t("transactionForm.location.remove")}
+              style={styles.removeLocation}
+            >
+              <Text style={{ color: colors.danger, fontSize: 13 }}>
+                {t("transactionForm.location.remove")}
+              </Text>
+            </Pressable>
+          </View>
+        )}
+        {locationError !== null ? <ErrorBanner message={locationError} /> : null}
+        <Text style={[styles.hint, { color: colors.textMuted }]}>
+          {t("transactionForm.location.hint")}
+        </Text>
+
         <View style={styles.spacer} />
         <Button
           title={
@@ -389,6 +546,11 @@ function isoToFrDate(iso: string): string {
     return iso;
   }
   return `${match[3]}/${match[2]}/${match[1]}`;
+}
+
+/** French label of one scope value. */
+function scopeLabel(scope: TransactionScope): string {
+  return scope === "professional" ? t("ml.scope.professional") : t("ml.scope.personal");
 }
 
 const styles = StyleSheet.create({
@@ -425,4 +587,11 @@ const styles = StyleSheet.create({
   },
   spacer: { height: 12 },
   center: { flex: 1, alignItems: "center", justifyContent: "center", gap: 12 },
+  locationRow: { flexDirection: "row", alignItems: "center", gap: 8, marginTop: 6 },
+  locationChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 999,
+  },
+  removeLocation: { paddingHorizontal: 8, paddingVertical: 8 },
 });

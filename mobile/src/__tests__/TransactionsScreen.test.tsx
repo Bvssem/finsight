@@ -45,6 +45,10 @@ const sampleTransaction: TransactionList["items"][number] = {
   date: "2026-12-01T00:00:00Z",
   createdAt: "2026-12-01T10:00:00Z",
   version: 1,
+  scope: null,
+
+  latitude: null,
+  longitude: null,
 };
 
 async function renderScreen() {
@@ -126,6 +130,28 @@ describe("TransactionsScreen", () => {
     });
   });
 
+  it("applies the note search when 'Rechercher' is pressed (Task 11)", async () => {
+    mockedFetch.mockResolvedValue(page());
+    const user = userEvent.setup();
+    const { getByLabelText, getByRole } = await renderScreen();
+
+    await waitFor(() => {
+      expect(mockedFetch).toHaveBeenCalledWith({ page: 1 });
+    });
+    await user.type(getByLabelText("Rechercher dans les notes…"), "Monoprix");
+    await user.press(getByRole("button", { name: "Rechercher" }));
+
+    await waitFor(() => {
+      expect(mockedFetch).toHaveBeenLastCalledWith({ q: "Monoprix", page: 1 });
+    });
+
+    // Clearing the search goes back to the unfiltered list.
+    await user.press(getByRole("button", { name: "Effacer la recherche · Monoprix" }));
+    await waitFor(() => {
+      expect(mockedFetch).toHaveBeenLastCalledWith({ page: 1 });
+    });
+  });
+
   it("shows an error state with a retry button on failure", async () => {
     mockedFetch.mockRejectedValue(new Error("network down"));
     const { getByText, getByRole } = await renderScreen();
@@ -143,5 +169,28 @@ describe("TransactionsScreen", () => {
 
     await user.press(getByRole("button", { name: "Ajouter" }));
     expect(navigation.navigate).toHaveBeenCalledWith("TransactionForm");
+  });
+});
+
+describe("TransactionsScreen (scope badge, task 9)", () => {
+  it("shows the Pro badge on professional rows and Perso on personal ones", async () => {
+    mockedFetch.mockResolvedValue(
+      page({
+        items: [
+          { ...sampleTransaction, id: "tx-pro", scope: "professional" },
+          { ...sampleTransaction, id: "tx-perso", scope: "personal" },
+          { ...sampleTransaction, id: "tx-none", scope: null },
+        ],
+      }),
+    );
+    const { getByText, queryAllByText } = await renderScreen();
+
+    await waitFor(() => {
+      expect(queryAllByText(/Pro/).length).toBeGreaterThanOrEqual(1);
+    });
+    expect(getByText(/Perso/)).toBeOnTheScreen();
+    // The unscoped row shows no badge: exactly one "Pro" and one "Perso".
+    expect(queryAllByText(/Pro/).length).toBe(1);
+    expect(queryAllByText(/Perso/).length).toBe(1);
   });
 });

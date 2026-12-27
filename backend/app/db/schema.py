@@ -134,6 +134,11 @@ TRANSACTIONS_VALIDATOR: dict[str, Any] = {
             "category_id": {"bsonType": ["null", "objectId"]},
             "account_id": {"bsonType": ["null", "objectId"]},
             "note": {"bsonType": ["null", "string"], "maxLength": 500},
+            # Task 11: search copy of ``note`` (casefolded, accents stripped),
+            # kept in sync on every write; null when the note is empty. No
+            # maxLength: Unicode casefolding/decomposition can expand a valid
+            # 500-char note beyond 500 characters.
+            "note_norm": {"bsonType": ["null", "string"]},
             "date": {"bsonType": "date"},
             "import_id": {"bsonType": "objectId"},
             "external_id": {"bsonType": "string", "maxLength": 100},
@@ -379,7 +384,9 @@ ASSETS_VALIDATOR: dict[str, Any] = {
 }
 
 # Notifications (Sprint 8): budget alerts raised when a month's spend
-# crosses a budget's warning threshold or limit.
+# crosses a budget's warning threshold or limit; anomaly alerts (Task 8)
+# raised when a freshly created expense is flagged by the median/MAD
+# detector.
 NOTIFICATIONS_VALIDATOR: dict[str, Any] = {
     "$jsonSchema": {
         "bsonType": "object",
@@ -394,7 +401,7 @@ NOTIFICATIONS_VALIDATOR: dict[str, Any] = {
         ],
         "properties": {
             "user_id": {"bsonType": "objectId"},
-            "type": {"enum": ["budget_alert"]},
+            "type": {"enum": ["budget_alert", "anomaly_alert"]},
             "title": {"bsonType": "string", "minLength": 1, "maxLength": 120},
             "body": {"bsonType": "string", "minLength": 1, "maxLength": 400},
             "data": {"bsonType": "object"},
@@ -405,15 +412,25 @@ NOTIFICATIONS_VALIDATOR: dict[str, Any] = {
     }
 }
 
-# Per-user notification preferences (Sprint 8).
+# Per-user notification preferences (Sprint 8; anomaly_alerts added in
+# Task 8 — validationLevel "moderate" leaves pre-existing documents
+# untouched, and every write materializes all fields anyway).
 NOTIFICATION_SETTINGS_VALIDATOR: dict[str, Any] = {
     "$jsonSchema": {
         "bsonType": "object",
-        "required": ["user_id", "budget_alerts", "weekly_report", "created_at", "updated_at"],
+        "required": [
+            "user_id",
+            "budget_alerts",
+            "weekly_report",
+            "anomaly_alerts",
+            "created_at",
+            "updated_at",
+        ],
         "properties": {
             "user_id": {"bsonType": "objectId"},
             "budget_alerts": {"bsonType": "bool"},
             "weekly_report": {"bsonType": "bool"},
+            "anomaly_alerts": {"bsonType": "bool"},
             "created_at": {"bsonType": "date"},
             "updated_at": {"bsonType": "date"},
         },
@@ -459,6 +476,53 @@ VAT_SETTINGS_VALIDATOR: dict[str, Any] = {
     }
 }
 
+# Expense reports / notes de frais (Phase 7): a titled selection of the
+# user's expense transactions, moving through a status machine
+# (draft -> submitted -> approved | rejected, rejected -> draft).
+# ``claimed_transaction_ids`` mirrors ``transaction_ids`` while the report is
+# NOT rejected and backs the unique partial index that guarantees "one
+# transaction in at most one non-rejected report" at the database level
+# (rejecting $unset-s it, which frees the transactions for another report).
+EXPENSE_REPORTS_VALIDATOR: dict[str, Any] = {
+    "$jsonSchema": {
+        "bsonType": "object",
+        "required": [
+            "user_id",
+            "title",
+            "transaction_ids",
+            "status",
+            "total",
+            "created_at",
+            "updated_at",
+            "version",
+        ],
+        "properties": {
+            "user_id": {"bsonType": "objectId"},
+            "title": {"bsonType": "string", "minLength": 1, "maxLength": 120},
+            "period": {"bsonType": ["null", "string"], "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$"},
+            "transaction_ids": {
+                "bsonType": "array",
+                "minItems": 1,
+                "maxItems": 100,
+                "items": {"bsonType": "objectId"},
+            },
+            "claimed_transaction_ids": {
+                "bsonType": "array",
+                "items": {"bsonType": "objectId"},
+            },
+            "status": {"enum": ["draft", "submitted", "approved", "rejected"]},
+            "total": {"bsonType": "decimal"},
+            "submitted_at": {"bsonType": ["null", "date"]},
+            "decided_at": {"bsonType": ["null", "date"]},
+            "decided_by": {"bsonType": ["null", "objectId"]},
+            "rejection_reason": {"bsonType": ["null", "string"], "maxLength": 300},
+            "created_at": {"bsonType": "date"},
+            "updated_at": {"bsonType": "date"},
+            "version": {"bsonType": "int", "minimum": 1},
+        },
+    }
+}
+
 COLLECTION_VALIDATORS: dict[str, dict[str, Any]] = {
     "users": USERS_VALIDATOR,
     "refresh_tokens": REFRESH_TOKENS_VALIDATOR,
@@ -477,6 +541,7 @@ COLLECTION_VALIDATORS: dict[str, dict[str, Any]] = {
     "notifications": NOTIFICATIONS_VALIDATOR,
     "notification_settings": NOTIFICATION_SETTINGS_VALIDATOR,
     "branches": BRANCHES_VALIDATOR,
+    "expense_reports": EXPENSE_REPORTS_VALIDATOR,
 }
 
 # (index keys, index options) per collection.
@@ -589,6 +654,35 @@ COLLECTION_INDEXES: dict[str, list[tuple[dict[str, int], dict[str, Any]]]] = {
             {"unique": True, "name": "ux_branches_provider_name_city"},
         ),
         ({"city": 1}, {"name": "ix_branches_city"}),
+    ],
+    "expense_reports": [
+        (
+            {"user_id": 1, "created_at": -1, "_id": -1},
+            {"name": "ix_expense_reports_user_created"},
+        ),
+        (
+            {"user_id": 1, "status": 1, "created_at": -1, "_id": -1},
+            {"name": "ix_expense_reports_user_status"},
+        ),
+        (
+            {"user_id": 1, "transaction_ids": 1},
+            {"name": "ix_expense_reports_user_transactions"},
+        ),
+        # The "one transaction in at most one non-rejected report" rule,
+        # enforced by the database: the multikey UNIQUE index covers every
+        # element of claimed_transaction_ids, and the partial filter keeps
+        # only documents where the field exists — rejecting a report $unset-s
+        # it, which releases its transactions. (A $ne status filter is not
+        # expressible in a partialFilterExpression; the mirror field is the
+        # honest way to get an atomic guarantee.)
+        (
+            {"user_id": 1, "claimed_transaction_ids": 1},
+            {
+                "unique": True,
+                "name": "ux_expense_reports_claims",
+                "partialFilterExpression": {"claimed_transaction_ids": {"$exists": True}},
+            },
+        ),
     ],
 }
 

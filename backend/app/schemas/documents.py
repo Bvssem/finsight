@@ -10,8 +10,9 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
+from app.constants import DOCUMENT_MAX_TAGS, DOCUMENT_TAG_MAX_LENGTH
 from app.schemas.categories import _validate_object_id
 
 
@@ -33,9 +34,14 @@ class DocumentUploadJson(BaseModel):
 
 
 class DocumentListQuery(BaseModel):
-    """Validated query parameters for GET /documents."""
+    """Validated query parameters for GET /documents (Task 11 filters)."""
 
     transaction_id: str | None = None
+    q: str | None = Field(default=None, max_length=200)
+    tags: str | None = None
+    retention: bool | None = None
+    page: int = Field(default=1, ge=1)
+    page_size: int = Field(default=20, ge=1, le=100)
 
     @field_validator("transaction_id")
     @classmethod
@@ -43,6 +49,59 @@ class DocumentListQuery(BaseModel):
         if value is None or value == "":
             return None
         return _validate_object_id(value)
+
+    @field_validator("q")
+    @classmethod
+    def _clean_q(cls, value: str | None) -> str | None:
+        """Blank search means no filter (never a 422)."""
+        if value is None:
+            return None
+        cleaned = value.strip()
+        return cleaned or None
+
+    @field_validator("tags")
+    @classmethod
+    def _clean_tags(cls, value: str | None) -> str | None:
+        """Comma-separated tag filter; blank entries are dropped."""
+        if value is None:
+            return None
+        parts = [part.strip() for part in value.split(",")]
+        cleaned = [part for part in parts if part]
+        if not cleaned:
+            return None
+        if len(cleaned) > DOCUMENT_MAX_TAGS:
+            raise ValueError("at most 20 tags can be filtered at once")
+        return ",".join(cleaned)
+
+
+class DocumentTagAdd(BaseModel):
+    """Payload for POST /documents/<id>/tags."""
+
+    tag: str = Field(min_length=1, max_length=DOCUMENT_TAG_MAX_LENGTH)
+
+    @field_validator("tag")
+    @classmethod
+    def _clean_tag(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("the tag must not be blank")
+        return cleaned
+
+
+class DocumentUpdate(BaseModel):
+    """Payload for PATCH /documents/<id> — at least one field required.
+
+    Currently only the retention flag is editable (Task 11); the file
+    itself is immutable.
+    """
+
+    retention: bool | None = None
+
+    @model_validator(mode="after")
+    def _require_one_field(self) -> DocumentUpdate:
+        if not self.model_fields_set:
+            raise ValueError("at least one field is required")
+        return self
 
 
 class DocumentPublic(BaseModel):
@@ -54,6 +113,8 @@ class DocumentPublic(BaseModel):
     size: int
     sha256: str
     transaction_id: str | None = None
+    tags: list[str] = Field(default_factory=list)
+    retention: bool = False
     uploaded_at: datetime
     draft: DraftPublic | None = None
 
@@ -107,6 +168,8 @@ def document_public(file_document: dict[str, Any]) -> dict[str, Any]:
         size=int(file_document.get("length", 0)),
         sha256=metadata.get("sha256", ""),
         transaction_id=str(metadata["transaction_id"]) if metadata.get("transaction_id") else None,
+        tags=list(metadata.get("tags") or []),
+        retention=bool(metadata.get("retention") or False),
         uploaded_at=file_document["uploadDate"],
         draft=_draft_model(file_document),
     ).model_dump(mode="json")

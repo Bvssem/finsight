@@ -1,8 +1,9 @@
-"""Notification module schemas (Sprint 8).
+"""Notification module schemas (Sprint 8; anomaly alerts in Task 8).
 
 A notification is a short, user-scoped message produced by the backend
-(currently: budget alerts when a month's spend crosses a budget's warning
-threshold or its limit). Items are immutable; reading only flips
+(budget alerts when a month's spend crosses a budget's warning threshold
+or its limit; anomaly alerts when a freshly created expense is flagged by
+the median/MAD detector). Items are immutable; reading only flips
 ``read_at``. Preferences live in a separate per-user settings document so
 toggling them never touches the notification history.
 """
@@ -52,6 +53,7 @@ class NotificationSettingsPublic(BaseModel):
 
     budget_alerts: bool
     weekly_report: bool
+    anomaly_alerts: bool
 
 
 def notification_settings_public(document: dict[str, Any]) -> dict[str, Any]:
@@ -59,6 +61,7 @@ def notification_settings_public(document: dict[str, Any]) -> dict[str, Any]:
     return NotificationSettingsPublic(
         budget_alerts=document.get("budget_alerts", True),
         weekly_report=document.get("weekly_report", False),
+        anomaly_alerts=document.get("anomaly_alerts", True),
     ).model_dump(mode="json")
 
 
@@ -67,9 +70,14 @@ class NotificationSettingsUpdate(BaseModel):
 
     budget_alerts: bool | None = None
     weekly_report: bool | None = None
+    anomaly_alerts: bool | None = None
 
     @model_validator(mode="after")
     def _require_one_field(self) -> NotificationSettingsUpdate:
-        if self.budget_alerts is None and self.weekly_report is None:
+        if (
+            self.budget_alerts is None
+            and self.weekly_report is None
+            and self.anomaly_alerts is None
+        ):
             raise ValueError("at least one field is required")
         return self

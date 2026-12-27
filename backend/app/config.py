@@ -122,6 +122,10 @@ class BaseConfig:
             "DOCUMENT_ALLOWED_TYPES", "image/jpeg,image/png,application/pdf"
         )
 
+        # Documents list pagination (Task 11: search + filters + pagination)
+        self.DOCUMENTS_DEFAULT_PAGE_SIZE = _env_int("DOCUMENTS_DEFAULT_PAGE_SIZE", 20)
+        self.DOCUMENTS_MAX_PAGE_SIZE = _env_int("DOCUMENTS_MAX_PAGE_SIZE", 100)
+
         # Bank sandbox sync (Sprint 5): months of history a sync fetches.
         self.BANK_SYNC_MONTHS = _env_int("BANK_SYNC_MONTHS", 3)
 

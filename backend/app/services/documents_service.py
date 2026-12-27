@@ -14,18 +14,20 @@ from __future__ import annotations
 import base64
 import binascii
 import hashlib
+import math
 from typing import Any
 
 import gridfs
 from bson import ObjectId
 from flask import Request, current_app
 
-from app.constants import AuditAction, ErrorCode
+from app.constants import DOCUMENT_MAX_TAGS, AuditAction, ErrorCode
 from app.core.errors import ApiError
 from app.core.files import sniff_content_type
+from app.core.text import normalize_text
 from app.repositories.documents import DocumentsRepository
 from app.repositories.transactions import TransactionsRepository
-from app.schemas.documents import document_public
+from app.schemas.documents import DocumentListQuery, document_public
 from app.services.audit_service import AuditService
 
 #: Magic signature -> canonical type (subset of sniff_content_type results).
@@ -134,9 +136,32 @@ class DocumentsService:
 
     # -------------------------------------------------------------------- read
 
-    def list(self, *, user_id: ObjectId, transaction_id: ObjectId | None = None) -> dict[str, Any]:
-        documents = self._documents.list_for_user(user_id, transaction_id=transaction_id)
-        return {"items": [document_public(document) for document in documents]}
+    def list(self, *, user_id: ObjectId, query: DocumentListQuery) -> dict[str, Any]:
+        """Paginated, filterable list of the user's documents (Task 11).
+
+        ``q`` searches the filename AND the tags (case- and accent-insensitive);
+        ``tags`` keeps only documents carrying ALL listed tags; ``retention``
+        filters on the flag. Every path is scoped by ``metadata.user_id``.
+        """
+        page_size = min(query.page_size, current_app.config["DOCUMENTS_MAX_PAGE_SIZE"])
+        tag_filter = [normalize_text(tag) for tag in query.tags.split(",")] if query.tags else None
+        documents, total = self._documents.list_for_user(
+            user_id,
+            transaction_id=ObjectId(query.transaction_id) if query.transaction_id else None,
+            q=query.q,
+            tags=[tag for tag in (tag_filter or []) if tag],
+            retention=query.retention,
+            page=query.page,
+            page_size=page_size,
+        )
+        total_pages = max(1, math.ceil(total / page_size)) if total > 0 else 0
+        return {
+            "items": [document_public(document) for document in documents],
+            "page": query.page,
+            "page_size": page_size,
+            "total": total,
+            "total_pages": total_pages,
+        }
 
     def get(self, *, user_id: ObjectId, document_id: ObjectId) -> dict[str, Any]:
         document = self._documents.find_by_id_for_user(document_id, user_id)
@@ -170,6 +195,107 @@ class DocumentsService:
             request=request,
             document_id=str(document_id),
         )
+
+    # ------------------------------------------------- tags + retention (Task 11)
+
+    def add_tag(
+        self, *, user_id: ObjectId, document_id: ObjectId, tag: str, request: Request
+    ) -> dict[str, Any]:
+        """Add one tag to a user-owned document (idempotent on duplicates).
+
+        Adding a tag whose normalized form already exists is a no-op that
+        returns the unchanged document (e.g. "Facture" then "facture").
+        """
+        document = self._documents.find_by_id_for_user(document_id, user_id)
+        if document is None:
+            raise ApiError(404, ErrorCode.NOT_FOUND, "Document not found.")
+
+        metadata = document.get("metadata") or {}
+        existing_norms = set(metadata.get("tags_norm") or [])
+        tag_norm = normalize_text(tag)
+        if tag_norm is None:
+            # Non-blank per the schema, but normalizes to nothing (e.g. lone
+            # combining marks): it could never be searched back.
+            raise ApiError(422, ErrorCode.VALIDATION_ERROR, "The tag has no searchable text.")
+        if tag_norm in existing_norms:
+            return document_public(document)  # idempotent add
+
+        if len(existing_norms) >= DOCUMENT_MAX_TAGS:
+            raise ApiError(
+                422,
+                ErrorCode.DOCUMENT_TAG_LIMIT,
+                f"A document carries at most {DOCUMENT_MAX_TAGS} tags.",
+            )
+
+        updated = self._documents.add_tag(document_id, user_id, tag, tag_norm)
+        if updated is None:  # pragma: no cover - existed a moment ago
+            raise ApiError(404, ErrorCode.NOT_FOUND, "Document not found.")
+        self._audit.log(
+            AuditAction.DOCUMENT_TAG_ADD,
+            user_id=user_id,
+            request=request,
+            document_id=str(document_id),
+            tags_count=len((updated.get("metadata") or {}).get("tags") or []),
+        )
+        return document_public(updated)
+
+    def remove_tag(
+        self, *, user_id: ObjectId, document_id: ObjectId, tag: str, request: Request
+    ) -> dict[str, Any]:
+        """Remove one tag (matched case- and accent-insensitively).
+
+        Removing a tag the document does not carry is a 404
+        (``document_tag_not_found``); an unknown or foreign document is the
+        same ``not_found`` as everywhere else (no existence leak).
+        """
+        document = self._documents.find_by_id_for_user(document_id, user_id)
+        if document is None:
+            raise ApiError(404, ErrorCode.NOT_FOUND, "Document not found.")
+
+        metadata = document.get("metadata") or {}
+        tag_norm = normalize_text(tag)
+        if tag_norm not in set(metadata.get("tags_norm") or []):
+            raise ApiError(404, ErrorCode.DOCUMENT_TAG_NOT_FOUND, "Tag not found.")
+
+        # Find the ORIGINAL spelling whose normalized form matches, so the
+        # display array and the search array stay in lockstep.
+        originals = metadata.get("tags") or []
+        original = next(
+            (stored for stored in originals if normalize_text(stored) == tag_norm),
+            tag,
+        )
+        updated = self._documents.remove_tag(document_id, user_id, original, tag_norm or "")
+        if updated is None:  # pragma: no cover - existed a moment ago
+            raise ApiError(404, ErrorCode.NOT_FOUND, "Document not found.")
+        self._audit.log(
+            AuditAction.DOCUMENT_TAG_REMOVE,
+            user_id=user_id,
+            request=request,
+            document_id=str(document_id),
+            tags_count=len((updated.get("metadata") or {}).get("tags") or []),
+        )
+        return document_public(updated)
+
+    def update_retention(
+        self, *, user_id: ObjectId, document_id: ObjectId, retention: bool, request: Request
+    ) -> dict[str, Any]:
+        """Set or clear the retention flag on a user-owned document."""
+        document = self._documents.find_by_id_for_user(document_id, user_id)
+        if document is None:
+            raise ApiError(404, ErrorCode.NOT_FOUND, "Document not found.")
+        if bool((document.get("metadata") or {}).get("retention") or False) == retention:
+            return document_public(document)  # no-op keeps the metadata
+        updated = self._documents.set_retention(document_id, user_id, retention)
+        if updated is None:  # pragma: no cover - existed a moment ago
+            raise ApiError(404, ErrorCode.NOT_FOUND, "Document not found.")
+        self._audit.log(
+            AuditAction.DOCUMENT_RETENTION_UPDATE,
+            user_id=user_id,
+            request=request,
+            document_id=str(document_id),
+            retention=retention,
+        )
+        return document_public(updated)
 
     # ------------------------------------------------------------------ helpers
 

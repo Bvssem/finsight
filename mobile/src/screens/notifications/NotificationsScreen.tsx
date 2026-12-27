@@ -1,6 +1,7 @@
 /**
  * Notification center (Sprint 8): budget alerts inbox with read tracking
- * and the per-user alert preferences.
+ * and the per-user alert preferences. Task 8 adds the anomaly alerts
+ * (a flagged new expense) and their own preference toggle.
  */
 import { useState } from "react";
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from "react-native";
@@ -63,6 +64,11 @@ export function NotificationsScreen() {
             label={t("notifications.weeklyReport")}
             value={settingsQuery.data.weeklyReport}
             onToggle={(next) => updateSettings.mutate({ weeklyReport: next })}
+          />
+          <SettingToggle
+            label={t("notifications.anomalyAlerts")}
+            value={settingsQuery.data.anomalyAlerts}
+            onToggle={(next) => updateSettings.mutate({ anomalyAlerts: next })}
           />
         </View>
       ) : null}

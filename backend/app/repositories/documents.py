@@ -14,12 +14,19 @@ import gridfs
 from bson import ObjectId
 from pymongo.database import Database
 
+from app.core.text import contains_pattern, normalize_text
 from app.core.tokens import utcnow
 from app.repositories.base import BaseRepository
 
 
 class DocumentsRepository(BaseRepository):
-    """Persistence + streaming for the GridFS ``fs`` bucket."""
+    """Persistence + streaming for the GridFS ``fs`` bucket.
+
+    Task 11 metadata: ``metadata.tags`` / ``metadata.tags_norm`` (original
+    and normalized tag arrays, kept in lockstep) and ``metadata.retention``
+    (bool). ``metadata.filename_norm`` is the normalized filename. Every
+    operation below filters on ``metadata.user_id``.
+    """
 
     #: Not a regular collection: the fs.files collection is managed by GridFS.
     collection_name = "fs.files"
@@ -39,6 +46,16 @@ class DocumentsRepository(BaseRepository):
         content_type: str,
     ) -> dict[str, Any]:
         """Store one file and return its ``fs.files`` document."""
+        # Search-friendly copies: normalized filename plus empty tag arrays
+        # so every document has the Task 11 fields from birth (legacy files
+        # are backfilled by scripts/backfill_search_fields.py).
+        metadata = {
+            "filename_norm": normalize_text(filename),
+            "tags": [],
+            "tags_norm": [],
+            "retention": False,
+            **metadata,
+        }
         file_id = self._bucket.upload_from_stream(
             filename, data, metadata={"contentType": content_type, **metadata}
         )
@@ -58,13 +75,50 @@ class DocumentsRepository(BaseRepository):
         return self._collection.find_one({"_id": document_id, "metadata.user_id": user_id})
 
     def list_for_user(
-        self, user_id: ObjectId, *, transaction_id: ObjectId | None = None
-    ) -> list[dict[str, Any]]:
-        """The user's documents, newest first, optionally for one transaction."""
+        self,
+        user_id: ObjectId,
+        *,
+        transaction_id: ObjectId | None = None,
+        q: str | None = None,
+        tags: list[str] | None = None,
+        retention: bool | None = None,
+        page: int = 1,
+        page_size: int = 20,
+    ) -> tuple[list[dict[str, Any]], int]:
+        """The user's documents, newest first, paginated and filterable.
+
+        Args:
+            transaction_id: only documents linked to this transaction.
+            q: substring search over the filename AND the tags, case- and
+                accent-insensitive (matched against the normalized copies).
+            tags: normalized tags the document must have ALL of (AND).
+            retention: True → only retention-flagged; False → only unflagged
+                (missing flag counts as False).
+
+        Returns:
+            ``(documents, total_matching)`` for the page metadata.
+        """
         query: dict[str, Any] = {"metadata.user_id": user_id}
         if transaction_id is not None:
             query["metadata.transaction_id"] = transaction_id
-        return list(self._collection.find(query).sort("uploadDate", -1).limit(200))
+        if q:
+            pattern = {"$regex": contains_pattern(q)}
+            query["$or"] = [
+                {"metadata.filename_norm": pattern},
+                {"metadata.tags_norm": pattern},
+            ]
+        if tags:
+            query["metadata.tags_norm"] = {"$all": sorted(tags)}
+        if retention is not None:
+            query["metadata.retention"] = True if retention else {"$ne": True}
+        total = self._collection.count_documents(query)
+        documents = list(
+            self._collection.find(query)
+            .sort([("uploadDate", -1), ("_id", -1)])
+            .skip((page - 1) * page_size)
+            .limit(page_size)
+        )
+        return documents, total
 
     def open_stream(self, document_id: ObjectId, user_id: ObjectId) -> bytes:
         """Read the full content of one user-owned document.
@@ -107,6 +161,47 @@ class DocumentsRepository(BaseRepository):
         return self._collection.find_one_and_update(
             {"_id": document_id, "metadata.user_id": user_id},
             {"$set": {"metadata.transaction_id": transaction_id}},
+            return_document=True,
+        )
+
+    # ------------------------------------------- tags + retention (Task 11)
+
+    def add_tag(
+        self, document_id: ObjectId, user_id: ObjectId, tag: str, tag_norm: str
+    ) -> dict[str, Any] | None:
+        """Add one tag (original + normalized copies are kept in lockstep).
+
+        The caller has already verified ``tag_norm`` is not present;
+        ``$addToSet`` on both arrays is the race-safe backstop.
+        """
+        return self._collection.find_one_and_update(
+            {"_id": document_id, "metadata.user_id": user_id},
+            {"$addToSet": {"metadata.tags": tag, "metadata.tags_norm": tag_norm}},
+            return_document=True,
+        )
+
+    def remove_tag(
+        self, document_id: ObjectId, user_id: ObjectId, tag: str, tag_norm: str
+    ) -> dict[str, Any] | None:
+        """Remove one tag — the exact original plus its normalized copy.
+
+        ``tag`` is the original spelling stored in ``metadata.tags`` (found by
+        the service via its normalized form, so removing "facture" also
+        removes a tag stored as "Facture"); ``tag_norm`` is its search copy.
+        """
+        return self._collection.find_one_and_update(
+            {"_id": document_id, "metadata.user_id": user_id},
+            {"$pull": {"metadata.tags": tag, "metadata.tags_norm": tag_norm}},
+            return_document=True,
+        )
+
+    def set_retention(
+        self, document_id: ObjectId, user_id: ObjectId, retention: bool
+    ) -> dict[str, Any] | None:
+        """Set or clear the retention flag."""
+        return self._collection.find_one_and_update(
+            {"_id": document_id, "metadata.user_id": user_id},
+            {"$set": {"metadata.retention": retention}},
             return_document=True,
         )
 

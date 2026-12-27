@@ -6,6 +6,7 @@ import type {
   IncomeStatement,
   JournalEntry,
   LedgerAccount,
+  CashFlow,
   TrialBalance,
   VatSummary,
 } from "./types";
@@ -287,9 +288,61 @@ export function fetchTrialBalance(month: string): Promise<TrialBalance> {
   );
 }
 
+/** Phase 7 (F10): cash-flow report (6 complete months before ``month`` + forecast). */
+export function fetchCashFlow(month: string): Promise<CashFlow> {
+  return apiGet<Record<string, unknown>>(`/api/v1/accounting/cash-flow?month=${month}`).then(
+    (dto) => {
+      const raw = dto as {
+        month: string;
+        month_title: string;
+        currency: string;
+        opening_balance: string;
+        closing_balance: string;
+        months: {
+          month: string;
+          month_title: string;
+          inflow: string;
+          outflow: string;
+          net: string;
+          closing: string;
+        }[];
+        forecast: {
+          month: string;
+          month_title: string;
+          method: string;
+          net_flow: string;
+          expected_closing: string;
+        };
+      };
+      return {
+        month: raw.month,
+        monthTitle: raw.month_title,
+        currency: raw.currency,
+        openingBalance: raw.opening_balance,
+        closingBalance: raw.closing_balance,
+        months: raw.months.map((m) => ({
+          month: m.month,
+          monthTitle: m.month_title,
+          inflow: m.inflow,
+          outflow: m.outflow,
+          net: m.net,
+          closing: m.closing,
+        })),
+        forecast: {
+          month: raw.forecast.month,
+          monthTitle: raw.forecast.month_title,
+          method: raw.forecast.method,
+          netFlow: raw.forecast.net_flow,
+          expectedClosing: raw.forecast.expected_closing,
+        },
+      };
+    },
+  );
+}
+
 /** Download one of the accounting Excel exports (raw bytes). */
 export async function downloadAccountingXlsx(
-  kind: "bilan" | "resultat" | "tva" | "balance",
+  kind: "bilan" | "resultat" | "tva" | "balance" | "tresorerie",
   year: number,
   month?: string,
 ): Promise<{ bytes: ArrayBuffer; filename: string }> {
@@ -300,15 +353,20 @@ export async function downloadAccountingXlsx(
         ? `/api/v1/accounting/income-statement.xlsx?year=${year}`
         : kind === "tva"
           ? `/api/v1/accounting/vat.xlsx?year=${year}`
-          : `/api/v1/accounting/trial-balance.xlsx?month=${month ?? `${year}-12`}`;
+          : kind === "tresorerie"
+            ? `/api/v1/accounting/cash-flow.xlsx?month=${month ?? `${year}-12`}`
+            : `/api/v1/accounting/trial-balance.xlsx?month=${month ?? `${year}-12`}`;
   const bytes = await apiGetBinary(path);
-  const stamp = kind === "bilan" || kind === "balance" ? (month ?? `${year}-12`) : String(year);
+  const stamp =
+    kind === "bilan" || kind === "balance" || kind === "tresorerie"
+      ? (month ?? `${year}-12`)
+      : String(year);
   return { bytes, filename: `${kind}-${stamp}.xlsx` };
 }
 
 /** Phase 6: download one of the three statement PDFs (raw bytes). */
 export async function downloadAccountingPdf(
-  kind: "bilan" | "resultat" | "tva",
+  kind: "bilan" | "resultat" | "tva" | "tresorerie",
   year: number,
   month?: string,
 ): Promise<{ bytes: ArrayBuffer; filename: string }> {
@@ -317,8 +375,10 @@ export async function downloadAccountingPdf(
       ? `/api/v1/accounting/balance-sheet.pdf?month=${month ?? `${year}-12`}`
       : kind === "resultat"
         ? `/api/v1/accounting/income-statement.pdf?year=${year}`
-        : `/api/v1/accounting/vat.pdf?year=${year}`;
+        : kind === "tresorerie"
+          ? `/api/v1/accounting/cash-flow.pdf?month=${month ?? `${year}-12`}`
+          : `/api/v1/accounting/vat.pdf?year=${year}`;
   const bytes = await apiGetBinary(path);
-  const stamp = kind === "bilan" ? (month ?? `${year}-12`) : String(year);
+  const stamp = kind === "bilan" || kind === "tresorerie" ? (month ?? `${year}-12`) : String(year);
   return { bytes, filename: `${kind}-${stamp}.pdf` };
 }

@@ -327,3 +327,37 @@ class VatRatesPayload(BaseModel):
         if len(set(value)) != len(value):
             raise ValueError("rates must be unique")
         return sorted(value)
+
+
+class CashFlowMonth(BaseModel):
+    """One complete month of cash/bank movements."""
+
+    month: str
+    month_title: str
+    inflow: str  # debits on cash/bank accounts
+    outflow: str  # credits on cash/bank accounts
+    net: str  # inflow - outflow
+    closing: str  # balance at the end of the month
+
+
+class CashFlowForecast(BaseModel):
+    """Naive forecast for the reference month (arithmetic mean of the net flows)."""
+
+    month: str
+    month_title: str
+    method: str
+    net_flow: str
+    expected_closing: str
+
+
+class CashFlowPublic(BaseModel):
+    """Cash-flow report: 6 complete months before the reference month + forecast."""
+
+    month: str  # reference month (the forecast month)
+    month_title: str
+    currency: str
+    accounts: list[dict[str, str]]
+    opening_balance: str
+    closing_balance: str
+    months: list[CashFlowMonth]
+    forecast: CashFlowForecast
