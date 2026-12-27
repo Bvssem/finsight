@@ -45,3 +45,8 @@ ignore_missing_imports = true
 [[tool.mypy.overrides]]
 module = ["openpyxl.*", "reportlab.*"]
 ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+# scikit-learn 1.9 does not ship a py.typed marker (task 9 scope classifier).
+module = ["sklearn.*"]
+ignore_missing_imports = true

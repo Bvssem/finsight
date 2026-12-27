@@ -36,6 +36,11 @@ export type AppStackParamList = {
   Receipts: undefined;
   /** Monthly expense report: JSON + PDF export (Sprint 6). */
   Reports: undefined;
+  /** Expense reports / notes de frais: list, form, detail (Phase 7). */
+  ExpenseReports: undefined;
+  /** `reportId` means edit mode (a rejected report reopens as a draft). */
+  ExpenseReportForm: { reportId?: string } | undefined;
+  ExpenseReportDetail: { reportId: string };
   /** Accounting statements: bilan, résultat, TVA + Excel exports (Sprint 7). */
   Accounting: undefined;
   /** Double-entry journal (Sprint 7). */
@@ -48,8 +53,12 @@ export type AppStackParamList = {
   Branches: undefined;
   /** Branch / ATM map — same locator results drawn on a map (Phase 5). */
   BranchMap: undefined;
+  /** Expenses map — geolocated expenses on Leaflet/OpenStreetMap (Task 10). */
+  ExpensesMap: undefined;
   /** ML insights: anomalies, recommendations, auto-labeling (Phase 4). */
   Insights: undefined;
+  /** Financial assistant: structured questions in a chat (Task 8). */
+  Assistant: undefined;
   /** Admin console: stats, users, audit (Sprint 8, admin role). */
   Admin: undefined;
 };
@@ -89,6 +98,21 @@ export type ReportsNavigationProp = NativeStackScreenProps<
   AppStackParamList,
   "Reports"
 >["navigation"];
+
+export type ExpenseReportsNavigationProp = NativeStackScreenProps<
+  AppStackParamList,
+  "ExpenseReports"
+>["navigation"];
+
+export type ExpenseReportFormScreenProps = NativeStackScreenProps<
+  AppStackParamList,
+  "ExpenseReportForm"
+>;
+
+export type ExpenseReportDetailScreenProps = NativeStackScreenProps<
+  AppStackParamList,
+  "ExpenseReportDetail"
+>;
 export type AccountingNavigationProp = NativeStackScreenProps<
   AppStackParamList,
   "Accounting"
@@ -117,9 +141,19 @@ export type BranchMapNavigationProp = NativeStackScreenProps<
   "BranchMap"
 >["navigation"];
 
+export type ExpensesMapNavigationProp = NativeStackScreenProps<
+  AppStackParamList,
+  "ExpensesMap"
+>["navigation"];
+
 export type InsightsNavigationProp = NativeStackScreenProps<
   AppStackParamList,
   "Insights"
+>["navigation"];
+
+export type AssistantNavigationProp = NativeStackScreenProps<
+  AppStackParamList,
+  "Assistant"
 >["navigation"];
 
 export type AdminNavigationProp = NativeStackScreenProps<AppStackParamList, "Admin">["navigation"];

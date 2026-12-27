@@ -20,6 +20,9 @@ import { ImportsScreen } from "../screens/imports/ImportsScreen";
 import { BankScreen } from "../screens/bank/BankScreen";
 import { ReceiptsScreen } from "../screens/receipts/ReceiptsScreen";
 import { ReportsScreen } from "../screens/reports/ReportsScreen";
+import { ExpenseReportsScreen } from "../screens/expenseReports/ExpenseReportsScreen";
+import { ExpenseReportFormScreen } from "../screens/expenseReports/ExpenseReportFormScreen";
+import { ExpenseReportDetailScreen } from "../screens/expenseReports/ExpenseReportDetailScreen";
 import { AccountingScreen } from "../screens/accounting/AccountingScreen";
 import { JournalScreen } from "../screens/journal/JournalScreen";
 import { AssetsScreen } from "../screens/assets/AssetsScreen";
@@ -27,8 +30,10 @@ import { SettingsScreen } from "../screens/settings/SettingsScreen";
 import { NotificationsScreen } from "../screens/notifications/NotificationsScreen";
 import { BranchesScreen } from "../screens/branches/BranchesScreen";
 import { BranchMapScreen } from "../screens/branches/BranchMapScreen";
+import { ExpensesMapScreen } from "../screens/expenses/ExpensesMapScreen";
 import { AdminScreen } from "../screens/admin/AdminScreen";
 import { InsightsScreen } from "../screens/insights/InsightsScreen";
+import { AssistantScreen } from "../screens/assistant/AssistantScreen";
 import { getOutboxStorage } from "../offline/sqliteOutbox";
 import { Outbox } from "../offline/outbox";
 import { flushOutbox } from "../offline/syncWorker";
@@ -110,6 +115,26 @@ function AppNavigator() {
         options={{ title: t("reports.title") }}
       />
       <AppStack.Screen
+        name="ExpenseReports"
+        component={ExpenseReportsScreen}
+        options={{ title: t("expenseReports.title") }}
+      />
+      <AppStack.Screen
+        name="ExpenseReportForm"
+        component={ExpenseReportFormScreen}
+        options={({ route }) => ({
+          title:
+            route.params?.reportId !== undefined
+              ? t("expenseReportForm.title.edit")
+              : t("expenseReportForm.title.create"),
+        })}
+      />
+      <AppStack.Screen
+        name="ExpenseReportDetail"
+        component={ExpenseReportDetailScreen}
+        options={{ title: t("expenseReports.title") }}
+      />
+      <AppStack.Screen
         name="Accounting"
         component={AccountingScreen}
         options={{ title: t("accounting.title") }}
@@ -140,9 +165,19 @@ function AppNavigator() {
         options={{ title: t("branches.map.title") }}
       />
       <AppStack.Screen
+        name="ExpensesMap"
+        component={ExpensesMapScreen}
+        options={{ title: t("expensesMap.title") }}
+      />
+      <AppStack.Screen
         name="Insights"
         component={InsightsScreen}
         options={{ title: t("insights.title") }}
+      />
+      <AppStack.Screen
+        name="Assistant"
+        component={AssistantScreen}
+        options={{ title: t("assistant.title") }}
       />
       <AppStack.Screen name="Admin" component={AdminScreen} options={{ title: t("admin.title") }} />
     </AppStack.Navigator>

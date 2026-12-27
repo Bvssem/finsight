@@ -76,7 +76,11 @@ def create_import():
     consumes: [multipart/form-data, application/json]
     parameters:
       - {in: formData, name: file, type: file, required: false,
-         description: "CSV or .xlsx file. Columns: date, type, amount, category, note."}
+         description: "CSV or .xlsx file. Columns: date, type, amount,
+                       category, note, latitude (optional), longitude
+                       (optional) — coordinates use the aliases lat/lng/long,
+                       accept the French decimal comma, must be provided as a
+                       pair and respect their geographic ranges."}
       - {in: formData, name: account_id, type: string, required: false,
          description: "Attach the imported transactions to this account."}
       - {in: formData, name: skip_duplicates, type: boolean, required: false,

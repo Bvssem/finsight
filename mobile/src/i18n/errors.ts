@@ -39,6 +39,8 @@ const CODE_TO_KEY: Record<string, FrKey> = {
   bank_provider_unknown: "bank.error.bank_provider_unknown",
   document_invalid_type: "errors.default",
   document_too_large: "errors.default",
+  document_tag_limit: "receipts.error.document_tag_limit",
+  document_tag_not_found: "receipts.error.document_tag_not_found",
   ocr_unavailable: "receipts.error.ocr_unavailable",
   ocr_unsupported_type: "receipts.error.ocr_unsupported_type",
   receipt_draft_no_scan: "receipts.error.receipt_draft_no_scan",
@@ -58,6 +60,12 @@ const CODE_TO_KEY: Record<string, FrKey> = {
   asset_name_taken: "assets.error.nameTaken",
   asset_not_found: "errors.default",
   asset_value_invalid: "assets.error.value",
+  expense_report_not_draft: "expenseReports.error.notDraft",
+  expense_report_invalid_transition: "expenseReports.error.invalidTransition",
+  expense_report_transaction_invalid: "expenseReports.error.transactionInvalid",
+  expense_report_transaction_in_use: "expenseReports.error.transactionInUse",
+  expense_report_self_decision: "expenseReports.error.selfDecision",
+  transaction_in_expense_report: "expenseReports.error.transactionInReport",
 };
 
 export function mapApiErrorToFrench(error: unknown): string {

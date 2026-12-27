@@ -8,7 +8,10 @@ What the cascade deletes (everything the user owns):
 
 * transactions, budgets, categories, entities, accounts, imports,
   bank_links, journal_entries, ledger_accounts, assets,
-  notifications, notification_settings — ``delete_many`` per collection;
+  notifications, notification_settings, expense_reports (Phase 7) —
+
+  notifications, notification_settings, scope_models —
+  ``delete_many`` per collection;
 * documents — every GridFS file (``fs.files`` **and** ``fs.chunks``);
 * refresh_tokens — physically removed (credentials never survive the
   account, and they are never part of an export);
@@ -47,6 +50,7 @@ from app.repositories.budgets import BudgetsRepository
 from app.repositories.categories import CategoriesRepository
 from app.repositories.documents import DocumentsRepository
 from app.repositories.entities import EntitiesRepository
+from app.repositories.expense_reports import ExpenseReportsRepository
 from app.repositories.imports import ImportsRepository
 from app.repositories.journal_entries import JournalEntriesRepository
 from app.repositories.ledger_accounts import LedgerAccountsRepository
@@ -55,6 +59,7 @@ from app.repositories.notifications import (
     NotificationsRepository,
 )
 from app.repositories.refresh_tokens import RefreshTokensRepository
+from app.repositories.scope_models import ScopeModelsRepository
 from app.repositories.transactions import TransactionsRepository
 from app.repositories.users import UsersRepository
 from app.repositories.vat_settings import VatSettingsRepository
@@ -101,6 +106,8 @@ class AccountLifecycleService:
         notifications: NotificationsRepository,
         notification_settings: NotificationSettingsRepository,
         vat_settings: VatSettingsRepository,
+        expense_reports: ExpenseReportsRepository,
+        scope_models: ScopeModelsRepository,
         documents: DocumentsRepository,
         refresh_tokens: RefreshTokensRepository,
     ) -> None:
@@ -118,6 +125,9 @@ class AccountLifecycleService:
         self._notifications = notifications
         self._notification_settings = notification_settings
         self._vat_settings = vat_settings
+        self._expense_reports = expense_reports
+
+        self._scope_models = scope_models
         self._documents = documents
         self._refresh_tokens = refresh_tokens
 
@@ -149,6 +159,8 @@ class AccountLifecycleService:
             "notifications": self._notifications.export_all_for_user(user_id),
             "notification_settings": self._notification_settings.export_all_for_user(user_id),
             "vat_settings": self._vat_settings.export_all_for_user(user_id),
+            "expense_reports": self._expense_reports.export_all_for_user(user_id),
+            "scope_models": self._scope_models.export_all_for_user(user_id),
             "documents": self._documents.export_all_for_user(user_id),
         }
 
@@ -180,6 +192,8 @@ class AccountLifecycleService:
             "notifications": self._notifications.delete_all_for_user(user_id),
             "notification_settings": self._notification_settings.delete_all_for_user(user_id),
             "vat_settings": self._vat_settings.delete_all_for_user(user_id),
+            "expense_reports": self._expense_reports.delete_all_for_user(user_id),
+            "scope_models": self._scope_models.delete_all_for_user(user_id),
             "accounts": self._accounts.delete_all_for_user(user_id),
             "categories": self._categories.delete_all_for_user(user_id),
             "entities": self._entities.delete_all_for_user(user_id),
@@ -206,6 +220,8 @@ def build_lifecycle_service(db: Database) -> AccountLifecycleService:
         notifications=NotificationsRepository(db),
         notification_settings=NotificationSettingsRepository(db),
         vat_settings=VatSettingsRepository(db),
+        expense_reports=ExpenseReportsRepository(db),
+        scope_models=ScopeModelsRepository(db),
         documents=DocumentsRepository(db),
         refresh_tokens=RefreshTokensRepository(db),
     )

@@ -194,7 +194,11 @@ class TestSettings:
     def test_defaults(self, client: FlaskClient, auth_headers: dict) -> None:
         response = client.get("/api/v1/notifications/settings", headers=auth_headers)
         assert response.status_code == 200
-        assert response.get_json() == {"budget_alerts": True, "weekly_report": False}
+        assert response.get_json() == {
+            "budget_alerts": True,
+            "weekly_report": False,
+            "anomaly_alerts": True,
+        }
 
     def test_update_round_trip(self, client: FlaskClient, auth_headers: dict) -> None:
         response = client.put(
@@ -203,16 +207,28 @@ class TestSettings:
             headers=auth_headers,
         )
         assert response.status_code == 200
-        assert response.get_json() == {"budget_alerts": False, "weekly_report": True}
+        assert response.get_json() == {
+            "budget_alerts": False,
+            "weekly_report": True,
+            "anomaly_alerts": True,
+        }
         again = client.get("/api/v1/notifications/settings", headers=auth_headers)
-        assert again.get_json() == {"budget_alerts": False, "weekly_report": True}
+        assert again.get_json() == {
+            "budget_alerts": False,
+            "weekly_report": True,
+            "anomaly_alerts": True,
+        }
 
     def test_partial_update(self, client: FlaskClient, auth_headers: dict) -> None:
         response = client.put(
             "/api/v1/notifications/settings", json={"weekly_report": True}, headers=auth_headers
         )
         assert response.status_code == 200
-        assert response.get_json() == {"budget_alerts": True, "weekly_report": True}
+        assert response.get_json() == {
+            "budget_alerts": True,
+            "weekly_report": True,
+            "anomaly_alerts": True,
+        }
 
     def test_empty_update_is_422(self, client: FlaskClient, auth_headers: dict) -> None:
         response = client.put("/api/v1/notifications/settings", json={}, headers=auth_headers)

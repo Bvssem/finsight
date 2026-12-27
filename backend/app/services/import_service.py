@@ -47,6 +47,7 @@ from app.core.money import parse_amount, to_decimal128
 from app.core.tokens import utcnow
 from app.repositories.accounts import AccountsRepository
 from app.repositories.categories import CategoriesRepository
+from app.repositories.expense_reports import ExpenseReportsRepository
 from app.repositories.imports import ImportsRepository
 from app.repositories.transactions import TransactionsRepository
 from app.schemas.imports import (
@@ -65,6 +66,9 @@ _HEADER_ALIASES: dict[str, frozenset[str]] = {
     "amount": frozenset({"amount", "montant"}),
     "category": frozenset({"category", "categorie", "cat\u00e9gorie"}),
     "note": frozenset({"note", "notes", "libelle", "libell\u00e9", "description"}),
+    "scope": frozenset({"scope", "portee", "port\u00e9e", "perimetre", "p\u00e9rim\u00e8tre"}),
+    "latitude": frozenset({"latitude", "lat"}),
+    "longitude": frozenset({"longitude", "lng", "long"}),
 }
 
 #: Transaction type aliases (English canonical + French).
@@ -79,13 +83,35 @@ _TYPE_ALIASES: dict[str, str] = {
     "d\u00e9penses": "expense",
 }
 
+#: Transaction scope aliases (English canonical + French; task 9).
+_SCOPE_ALIASES: dict[str, str] = {
+    "personal": "personal",
+    "personnel": "personal",
+    "personnelle": "personal",
+    "perso": "personal",
+    "professional": "professional",
+    "professionnel": "professional",
+    "professionnelle": "professional",
+    "pro": "professional",
+}
+
 MAX_NOTE_LENGTH = 500
 
 
 class ParsedRow:
     """One validated row, ready to become a transaction document."""
 
-    __slots__ = ("amount", "category_id", "date", "external_id", "note", "type")
+    __slots__ = (
+        "amount",
+        "category_id",
+        "date",
+        "external_id",
+        "latitude",
+        "longitude",
+        "note",
+        "scope",
+        "type",
+    )
 
     def __init__(
         self,
@@ -96,6 +122,9 @@ class ParsedRow:
         category_id: ObjectId | None,
         note: str | None,
         external_id: str | None = None,
+        scope: str | None = None,
+        latitude: float | None = None,
+        longitude: float | None = None,
     ) -> None:
         self.date = date
         self.type = type
@@ -103,6 +132,10 @@ class ParsedRow:
         self.category_id = category_id
         self.note = note
         self.external_id = external_id
+        self.scope = scope
+
+        self.latitude = latitude
+        self.longitude = longitude
 
 
 class ImportService:
@@ -115,12 +148,17 @@ class ImportService:
         categories: CategoriesRepository,
         accounts: AccountsRepository,
         audit: AuditService,
+        expense_reports: ExpenseReportsRepository | None = None,
     ) -> None:
         self._imports = imports
         self._transactions = transactions
         self._categories = categories
         self._accounts = accounts
         self._audit = audit
+        # Phase 7: blocks rolling back an import whose transactions are
+        # referenced by a non-rejected expense report. Optional so test/tool
+        # construction sites stay simple; the app wiring always provides it.
+        self._expense_reports = expense_reports
 
     # ------------------------------------------------------------- file import
 
@@ -223,6 +261,25 @@ class ImportService:
                 409,
                 ErrorCode.IMPORT_NOT_ROLLABLE,
                 "Only completed imports can be rolled back.",
+            )
+
+        # Phase 7: a transaction referenced by a non-rejected expense report
+        # cannot be removed by a rollback either — remove it from the report
+        # (or delete the report) first, exactly like a direct deletion.
+        transaction_ids = self._transactions.ids_for_import(user_id, import_id)
+        claims_blocked = (
+            bool(transaction_ids)
+            and self._expense_reports is not None
+            and (
+                self._expense_reports.count_non_rejected_for_transactions(user_id, transaction_ids)
+                > 0
+            )
+        )
+        if claims_blocked:
+            raise ApiError(
+                409,
+                ErrorCode.TRANSACTION_IN_EXPENSE_REPORT,
+                "The import contains a transaction that is part of an expense report.",
             )
 
         deleted = self._transactions.delete_by_import_for_user(user_id, import_id)
@@ -461,6 +518,16 @@ class ImportService:
                 415,
                 ErrorCode.IMPORT_INVALID_FILE,
                 "Missing column(s): " + ", ".join(sorted(missing)) + ".",
+            )
+        # Coordinates are optional, but a half-mapped pair can never validate:
+        # reject the file up front instead of failing every row with a cryptic
+        # "provided together" message.
+        if ("latitude" in mapping) != ("longitude" in mapping):
+            missing_pair = "longitude" if "latitude" in mapping else "latitude"
+            raise ApiError(
+                415,
+                ErrorCode.IMPORT_INVALID_FILE,
+                f"Missing column(s): {missing_pair} (coordinates come in pairs).",
             )
         return mapping
 
@@ -709,13 +776,73 @@ class ImportService:
                 [{"field": "note"}],
             )
 
+        raw_scope = (raw.get("scope") or "").strip().lower()
+        scope = _SCOPE_ALIASES.get(raw_scope) if raw_scope else None
+        if raw_scope and scope is None:
+            raise ApiError(
+                422,
+                ErrorCode.VALIDATION_ERROR,
+                "scope must be personal or professional",
+                [{"field": "scope"}],
+            )
+
+        latitude, longitude = self._validate_coordinates(raw)
+
         return ParsedRow(
             date=when,
             type=type_,
             amount=amount,
             category_id=category_id,
             note=note or None,
+            scope=scope,
+            latitude=latitude,
+            longitude=longitude,
         )
+
+    @staticmethod
+    def _validate_coordinates(raw: dict[str, str]) -> tuple[float | None, float | None]:
+        """Optional WGS84 pair from the ``latitude``/``longitude`` columns.
+
+        Accepts the French decimal comma like the amount parser; both parts
+        must be present, numeric and inside their geographic range. Raises
+        ``ApiError`` with a field-level detail otherwise.
+        """
+        raw_lat = (raw.get("latitude") or "").strip().replace(",", ".")
+        raw_lng = (raw.get("longitude") or "").strip().replace(",", ".")
+        if raw_lat == "" and raw_lng == "":
+            return None, None
+        if raw_lat == "" or raw_lng == "":
+            raise ApiError(
+                422,
+                ErrorCode.VALIDATION_ERROR,
+                "latitude and longitude must be provided together",
+                [{"field": "latitude" if raw_lat == "" else "longitude"}],
+            )
+        try:
+            latitude = float(raw_lat)
+            longitude = float(raw_lng)
+        except ValueError as exc:
+            raise ApiError(
+                422,
+                ErrorCode.VALIDATION_ERROR,
+                "latitude and longitude must be numbers",
+                [{"field": "coordinates"}],
+            ) from exc
+        if not (-90 <= latitude <= 90):
+            raise ApiError(
+                422,
+                ErrorCode.VALIDATION_ERROR,
+                "latitude must be between -90 and 90",
+                [{"field": "latitude"}],
+            )
+        if not (-180 <= longitude <= 180):
+            raise ApiError(
+                422,
+                ErrorCode.VALIDATION_ERROR,
+                "longitude must be between -180 and 180",
+                [{"field": "longitude"}],
+            )
+        return latitude, longitude
 
     @staticmethod
     def _parse_date(raw: str) -> datetime | None:
@@ -810,4 +937,10 @@ class ImportService:
             document["import_id"] = import_id
         if row.external_id is not None:
             document["external_id"] = row.external_id
+        if row.scope is not None:
+            document["scope"] = row.scope
+
+        if row.latitude is not None:
+            document["latitude"] = row.latitude
+            document["longitude"] = row.longitude
         return document

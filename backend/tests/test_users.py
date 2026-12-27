@@ -229,6 +229,8 @@ USER_SCOPED_COLLECTIONS = (
     "assets",
     "notifications",
     "notification_settings",
+    "expense_reports",  # Phase 7: notes de frais are user-scoped
+    "scope_models",  # task 9: scope classifier metadata is user-scoped
     "refresh_tokens",
 )
 

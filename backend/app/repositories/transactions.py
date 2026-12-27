@@ -12,16 +12,24 @@ from typing import Any
 from bson import Decimal128, ObjectId
 from pymongo.results import DeleteResult
 
+from app.constants import TRANSACTION_SCOPES
+from app.core.text import contains_pattern, normalize_text
 from app.core.tokens import utcnow
 from app.repositories.base import BaseRepository
 
 
 class TransactionsRepository(BaseRepository):
-    """Persistence for the ``transactions`` collection."""
+    """Persistence for the ``transactions`` collection.
+
+    Every write keeps the ``note_norm`` search copy in sync with ``note``
+    (casefolded, accents stripped) so the ``q`` text search works regardless
+    of case or diacritics — MongoDB collations are ignored by ``$regex``.
+    """
 
     collection_name = "transactions"
 
     def insert(self, document: dict[str, Any]) -> dict[str, Any]:
+        document["note_norm"] = normalize_text(document.get("note"))
         result = self._collection.insert_one(document)
         document["_id"] = result.inserted_id
         return document
@@ -30,6 +38,8 @@ class TransactionsRepository(BaseRepository):
         """Bulk insert (imports, bank sync); returns the inserted ids in order."""
         if not documents:
             return []
+        for document in documents:
+            document["note_norm"] = normalize_text(document.get("note"))
         result = self._collection.insert_many(documents)
         return list(result.inserted_ids)
 
@@ -37,6 +47,18 @@ class TransactionsRepository(BaseRepository):
         self, transaction_id: ObjectId, user_id: ObjectId
     ) -> dict[str, Any] | None:
         return self._collection.find_one({"_id": transaction_id, "user_id": user_id})
+
+    def find_by_ids_for_user(
+        self, user_id: ObjectId, transaction_ids: list[ObjectId]
+    ) -> list[dict[str, Any]]:
+        """Fetch several transactions in one query (expense reports, Phase 7).
+
+        Only the user's own documents are returned — a foreign id simply
+        stays missing from the result (IDOR-safe by construction).
+        """
+        if not transaction_ids:
+            return []
+        return list(self._collection.find({"user_id": user_id, "_id": {"$in": transaction_ids}}))
 
     def list_for_user(
         self,
@@ -47,10 +69,21 @@ class TransactionsRepository(BaseRepository):
         account_id: ObjectId | None = None,
         date_from: datetime | None = None,
         date_to: datetime | None = None,
+        scope: str | None = None,
+        has_location: bool | None = None,
+        q: str | None = None,
         page: int = 1,
         page_size: int = 20,
     ) -> tuple[list[dict[str, Any]], int]:
         """Paginated listing, newest first.
+
+        ``has_location`` restricts the page to geolocated (``True``) or
+        non-geolocated (``False``) transactions — the map screen uses
+        ``True`` so unlocated rows never waste a page slot.
+
+        ``q`` is a substring text search over the note, case- and
+        accent-insensitive: it is normalized the same way as the stored
+        ``note_norm`` copy and matched as an escaped regex.
 
         Returns:
             ``(documents, total_matching)`` for the page metadata.
@@ -62,6 +95,17 @@ class TransactionsRepository(BaseRepository):
             query["category_id"] = category_id
         if account_id is not None:
             query["account_id"] = account_id
+        if scope is not None:
+            query["scope"] = scope
+
+        if has_location is True:
+            # $ne: None matches only documents with a stored, non-null pair.
+            query["latitude"] = {"$ne": None}
+        elif has_location is False:
+            query["latitude"] = None
+
+        if q:
+            query["note_norm"] = {"$regex": contains_pattern(q)}
         if date_from is not None or date_to is not None:
             date_range: dict[str, datetime] = {}
             if date_from is not None:
@@ -82,11 +126,17 @@ class TransactionsRepository(BaseRepository):
     def update_fields(
         self, transaction_id: ObjectId, user_id: ObjectId, fields: dict[str, Any]
     ) -> dict[str, Any] | None:
-        """Update fields, bump the version, return the updated document."""
+        """Update fields, bump the version, return the updated document.
+
+        A ``note`` change also refreshes its ``note_norm`` search copy.
+        """
+        update: dict[str, Any] = {**fields}
+        if "note" in update:
+            update["note_norm"] = normalize_text(update.get("note"))
         return self._collection.find_one_and_update(
             {"_id": transaction_id, "user_id": user_id},
             {
-                "$set": {**fields, "updated_at": utcnow()},
+                "$set": {**update, "updated_at": utcnow()},
                 "$inc": {"version": 1},
             },
             return_document=True,
@@ -118,6 +168,15 @@ class TransactionsRepository(BaseRepository):
             {"user_id": user_id, "import_id": import_id}
         )
         return result.deleted_count
+
+    def ids_for_import(self, user_id: ObjectId, import_id: ObjectId) -> list[ObjectId]:
+        """Ids of the transactions one import created (rollback guard, Phase 7)."""
+        return [
+            document["_id"]
+            for document in self._collection.find(
+                {"user_id": user_id, "import_id": import_id}, {"_id": 1}
+            )
+        ]
 
     def existing_external_ids(self, user_id: ObjectId, external_ids: list[str]) -> set[str]:
         """Which of ``external_ids`` already exist for this user (sync dedupe)."""
@@ -214,6 +273,29 @@ class TransactionsRepository(BaseRepository):
             .limit(limit)
         )
 
+    def scope_training_samples(
+        self, user_id: ObjectId, *, limit: int = 2000
+    ) -> list[dict[str, Any]]:
+        """Newest scope-labelled transactions (note + scope) for the classifier.
+
+        Task 9: only transactions that carry BOTH a note (the TF-IDF input)
+        and a scope (the label) train the per-user model. Scoped by
+        ``user_id`` like every other query — another user's transactions are
+        never part of a model.
+        """
+        return list(
+            self._collection.find(
+                {
+                    "user_id": user_id,
+                    "note": {"$nin": [None, ""]},
+                    "scope": {"$in": list(TRANSACTION_SCOPES)},
+                },
+                {"note": 1, "scope": 1, "_id": 0},
+            )
+            .sort("_id", -1)
+            .limit(limit)
+        )
+
     def unlabeled_for_user(self, user_id: ObjectId, *, limit: int = 100) -> list[dict[str, Any]]:
         """Newest uncategorized transactions that still carry a note.
 
@@ -244,6 +326,26 @@ class TransactionsRepository(BaseRepository):
         return list(
             self._collection.find(
                 {"user_id": user_id, "type": "expense", "date": {"$gte": date_from}}
+            )
+            .sort([("date", 1), ("_id", 1)])
+            .limit(limit)
+        )
+
+    def expenses_between(
+        self, user_id: ObjectId, *, date_from: datetime, date_to: datetime, limit: int = 2000
+    ) -> list[dict[str, Any]]:
+        """The user's expenses with ``date_from <= date < date_to``, OLDEST FIRST.
+
+        Assistant questions (Task 8) work on one calendar month at a time;
+        the half-open window matches :func:`app.schemas.budgets.month_bounds`.
+        """
+        return list(
+            self._collection.find(
+                {
+                    "user_id": user_id,
+                    "type": "expense",
+                    "date": {"$gte": date_from, "$lt": date_to},
+                }
             )
             .sort([("date", 1), ("_id", 1)])
             .limit(limit)

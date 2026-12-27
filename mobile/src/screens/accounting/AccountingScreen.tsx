@@ -16,6 +16,7 @@ import {
   useExportAccountingPdf,
   useExportAccountingXlsx,
   useIncomeStatement,
+  useCashFlow,
   useTrialBalance,
   useUpdateVatRates,
   useVatRates,
@@ -38,6 +39,7 @@ export function AccountingScreen() {
   const balanceQuery = useBalanceSheet(bilanMonth);
   const vatQuery = useVatSummary(year);
   const trialQuery = useTrialBalance(bilanMonth);
+  const cashFlowQuery = useCashFlow(bilanMonth);
 
   const exportMutation = useExportAccountingXlsx();
   const [exportError, setExportError] = useState<string | null>(null);
@@ -88,14 +90,15 @@ export function AccountingScreen() {
     }
   };
 
-  const exportXlsx = async (kind: "bilan" | "resultat" | "tva" | "balance") => {
+  const exportXlsx = async (kind: "bilan" | "resultat" | "tva" | "balance" | "tresorerie") => {
     setExportError(null);
     setExportDone(null);
     try {
       const filename = await exportMutation.mutateAsync({
         kind,
         year,
-        month: kind === "bilan" || kind === "balance" ? bilanMonth : undefined,
+        month:
+          kind === "bilan" || kind === "balance" || kind === "tresorerie" ? bilanMonth : undefined,
       });
       setExportDone(t("accounting.exportDone").replace("{filename}", filename));
     } catch {
@@ -105,14 +108,14 @@ export function AccountingScreen() {
 
   const pdfMutation = useExportAccountingPdf();
 
-  const exportPdf = async (kind: "bilan" | "resultat" | "tva") => {
+  const exportPdf = async (kind: "bilan" | "resultat" | "tva" | "tresorerie") => {
     setExportError(null);
     setExportDone(null);
     try {
       const filename = await pdfMutation.mutateAsync({
         kind,
         year,
-        month: kind === "bilan" ? bilanMonth : undefined,
+        month: kind === "bilan" || kind === "tresorerie" ? bilanMonth : undefined,
       });
       setExportDone(t("accounting.exportDone").replace("{filename}", filename));
     } catch {
@@ -264,6 +267,61 @@ export function AccountingScreen() {
           </View>
 
           <Text style={[styles.section, { color: colors.primary }]}>
+            {t("accounting.cashFlowSection")}
+          </Text>
+          <View style={[styles.card, { backgroundColor: colors.surface }]}>
+            <View style={styles.resultRow}>
+              <Text style={[styles.cardLabel, { color: colors.textMuted }]}>
+                {t("accounting.cashFlowOpening")}
+              </Text>
+              <Text style={[styles.cardValue, { color: colors.text }]}>
+                {formatTnd(cashFlowQuery.data?.openingBalance ?? "0.000")}
+              </Text>
+            </View>
+            {(cashFlowQuery.data?.months ?? []).map((line) => (
+              <View key={line.month} style={styles.resultRow}>
+                <Text style={[styles.cardLabel, { color: colors.textMuted }]}>
+                  {line.monthTitle}
+                </Text>
+                <Text
+                  style={[
+                    styles.cardValue,
+                    { color: Number(line.net) < 0 ? colors.danger : colors.text },
+                  ]}
+                >
+                  {formatTnd(line.net)}
+                </Text>
+              </View>
+            ))}
+            <View style={styles.resultRow}>
+              <Text style={[styles.cardLabelBold, { color: colors.text }]}>
+                {t("accounting.cashFlowClosing")}
+              </Text>
+              <Text style={[styles.cardValue, { color: colors.text }]}>
+                {formatTnd(cashFlowQuery.data?.closingBalance ?? "0.000")}
+              </Text>
+            </View>
+          </View>
+          {cashFlowQuery.data ? (
+            <View style={[styles.card, { backgroundColor: colors.surface }]}>
+              <Text style={[styles.cardLabelBold, { color: colors.text }]}>
+                {t("accounting.cashFlowForecast").replace(
+                  "{month}",
+                  cashFlowQuery.data.forecast.monthTitle,
+                )}
+              </Text>
+              <Text style={[styles.cardMeta, { color: colors.textMuted }]}>
+                {t("accounting.cashFlowForecastValue")
+                  .replace("{net}", formatTnd(cashFlowQuery.data.forecast.netFlow))
+                  .replace("{closing}", formatTnd(cashFlowQuery.data.forecast.expectedClosing))}
+              </Text>
+              <Text style={[styles.cardMeta, { color: colors.textMuted }]}>
+                {t("accounting.cashFlowMethod")}
+              </Text>
+            </View>
+          ) : null}
+
+          <Text style={[styles.section, { color: colors.primary }]}>
             {t("accounting.vatSection")}
           </Text>
           {(vatQuery.data?.quarters ?? []).map((quarter) => (
@@ -318,6 +376,13 @@ export function AccountingScreen() {
             variant="secondary"
           />
 
+          <Button
+            title={t("accounting.exportCashFlow")}
+            onPress={() => void exportXlsx("tresorerie")}
+            loading={exportMutation.isPending && exportMutation.variables?.kind === "tresorerie"}
+            variant="secondary"
+          />
+
           <Text style={[styles.section, { color: colors.primary }]}>
             {t("accounting.exportPdf")}
           </Text>
@@ -330,6 +395,12 @@ export function AccountingScreen() {
             title={t("accounting.exportIncomePdf")}
             onPress={() => void exportPdf("resultat")}
             loading={pdfMutation.isPending && pdfMutation.variables?.kind === "resultat"}
+            variant="secondary"
+          />
+          <Button
+            title={t("accounting.exportCashFlowPdf")}
+            onPress={() => void exportPdf("tresorerie")}
+            loading={pdfMutation.isPending && pdfMutation.variables?.kind === "tresorerie"}
             variant="secondary"
           />
           <Button

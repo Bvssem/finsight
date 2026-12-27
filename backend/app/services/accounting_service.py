@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import io
 from datetime import datetime
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 from bson import ObjectId
@@ -41,6 +41,9 @@ from app.repositories.ledger_accounts import LedgerAccountsRepository
 from app.repositories.vat_settings import VatSettingsRepository
 from app.schemas.accounting import (
     BalanceSheetPublic,
+    CashFlowForecast,
+    CashFlowMonth,
+    CashFlowPublic,
     IncomeStatementPublic,
     JournalCreate,
     ReversalCreate,
@@ -76,6 +79,17 @@ _HEADER_FONT = Font(bold=True, color="FFFFFF")
 _SECTION_FONT = Font(bold=True)
 _TOTAL_FONT = Font(bold=True)
 _RIGHT = Alignment(horizontal="right")
+
+
+CASHFLOW_MONTHS = 6  # complete months shown before the reference month
+_CENT = Decimal("0.001")
+
+
+def _shift_month(month: str, delta: int) -> str:
+    """``YYYY-MM`` shifted by ``delta`` months (negative = earlier)."""
+    year, number = int(month[:4]), int(month[5:7])
+    index = year * 12 + (number - 1) + delta
+    return f"{index // 12:04d}-{index % 12 + 1:02d}"
 
 
 def _year_bounds(year: int) -> tuple[datetime, datetime]:
@@ -595,6 +609,167 @@ class AccountingService:
             totals={"debit": format_amount(total_debit), "credit": format_amount(total_credit)},
             balanced=total_debit == total_credit,
         ).model_dump(mode="json")
+
+    # ------------------------------------------------------- cash-flow (Phase 7)
+
+    def cash_flow(self, *, user_id: ObjectId, month: str) -> dict[str, Any]:
+        """Cash-flow report for the cash/bank accounts (codes of class 5).
+
+        Shows the ``CASHFLOW_MONTHS`` complete months *before* ``month`` (the
+        reference month), the opening and closing balances, and a forecast for
+        the reference month equal to the arithmetic mean of the monthly net
+        flows (a deliberately simple method: no seasonality, no trend).
+        """
+        cash_accounts = [
+            account
+            for account in self._accounts.list_for_user(user_id)
+            if account["type"] == "asset" and str(account["code"]).startswith("5")
+        ]
+        ids = [account["_id"] for account in cash_accounts]
+        first = _shift_month(month, -CASHFLOW_MONTHS)
+        window_start = month_bounds(first)[0]
+        window_end = month_bounds(month)[0]
+
+        opening = ZERO
+        if ids:
+            for row in self._journal.balances_by_account(user_id, None, window_start):
+                if row["_id"] in ids:
+                    opening += from_decimal128(row["debit"]) - from_decimal128(row["credit"])
+        flows = self._journal.monthly_flows(user_id, ids, window_start, window_end)
+
+        months: list[CashFlowMonth] = []
+        running = opening
+        net_total = ZERO
+        for offset in range(CASHFLOW_MONTHS):
+            key = _shift_month(first, offset)
+            debit, credit = flows.get(key, (None, None))
+            inflow = from_decimal128(debit) if debit is not None else ZERO
+            outflow = from_decimal128(credit) if credit is not None else ZERO
+            net = inflow - outflow
+            running += net
+            net_total += net
+            months.append(
+                CashFlowMonth(
+                    month=key,
+                    month_title=month_title_fr(key),
+                    inflow=format_amount(inflow),
+                    outflow=format_amount(outflow),
+                    net=format_amount(net),
+                    closing=format_amount(running),
+                )
+            )
+        forecast_net = (net_total / CASHFLOW_MONTHS).quantize(_CENT, rounding=ROUND_HALF_UP)
+        return CashFlowPublic(
+            month=month,
+            month_title=month_title_fr(month),
+            currency="TND",
+            accounts=[{"code": a["code"], "name": a["name"]} for a in cash_accounts],
+            opening_balance=format_amount(opening),
+            closing_balance=format_amount(running),
+            months=months,
+            forecast=CashFlowForecast(
+                month=month,
+                month_title=month_title_fr(month),
+                method="mean_net_flow_6m",
+                net_flow=format_amount(forecast_net),
+                expected_closing=format_amount(running + forecast_net),
+            ),
+        ).model_dump(mode="json")
+
+    def cash_flow_xlsx(
+        self, *, user_id: ObjectId, month: str, request: Request | None = None
+    ) -> bytes:
+        """The cash-flow report as an Excel workbook (French labels)."""
+        report = self.cash_flow(user_id=user_id, month=month)
+        wb = Workbook()
+        ws = wb.worksheets[0]
+        ws.title = "Trésorerie"
+        ws["A1"] = f"Trésorerie — {report['month_title']}"
+        ws["A1"].font = Font(bold=True, size=14)
+        ws["A2"] = "FinSight · comptes de caisse et de banque · montants en TND"
+        ws["A2"].font = Font(italic=True, color="808080")
+        self._header(
+            ws,
+            4,
+            ["MOIS", "ENCAISSEMENTS", "DÉCAISSEMENTS", "FLUX NET", "SOLDE"],
+            [18, 18, 18, 16, 16],
+        )
+        row = 5
+        ws.cell(row=row, column=1, value="Solde d'ouverture").font = _TOTAL_FONT
+        cell = ws.cell(row=row, column=5, value=report["opening_balance"])
+        cell.number_format = "#,##0.000"
+        cell.alignment = _RIGHT
+        row += 1
+        for line in report["months"]:
+            ws.cell(row=row, column=1, value=line["month_title"])
+            for column, key in enumerate(("inflow", "outflow", "net", "closing"), start=2):
+                cell = ws.cell(row=row, column=column, value=line[key])
+                cell.number_format = "#,##0.000"
+                cell.alignment = _RIGHT
+            row += 1
+        forecast = report["forecast"]
+        ws.cell(row=row, column=1, value=f"Prévision {forecast['month_title']}").font = _TOTAL_FONT
+        for column, key in ((4, "net_flow"), (5, "expected_closing")):
+            cell = ws.cell(row=row, column=column, value=forecast[key])
+            cell.font = _TOTAL_FONT
+            cell.number_format = "#,##0.000"
+            cell.alignment = _RIGHT
+        ws.cell(
+            row=row + 2,
+            column=1,
+            value="Méthode : prévision = moyenne arithmétique des flux nets des 6 mois précédents.",
+        ).font = Font(italic=True, color="808080")
+        self._audit.log(
+            AuditAction.ACCOUNTING_EXPORT,
+            user_id=user_id,
+            request=request,
+            statement="cash_flow",
+            month=month,
+            format="xlsx",
+        )
+        return self._xlsx_bytes(wb)
+
+    def cash_flow_pdf(
+        self, *, user_id: ObjectId, month: str, request: Request | None = None
+    ) -> bytes:
+        """The cash-flow report as a printable French PDF (reportlab)."""
+        report = self.cash_flow(user_id=user_id, month=month)
+        forecast = report["forecast"]
+        rows = [["Mois", "Encaiss.", "Décaiss.", "Flux net", "Solde"]]
+        rows.append(["Ouverture", "", "", "", format_tnd_fr(Decimal(report["opening_balance"]))])
+        for line in report["months"]:
+            rows.append(
+                [
+                    line["month_title"],
+                    format_tnd_fr(Decimal(line["inflow"])),
+                    format_tnd_fr(Decimal(line["outflow"])),
+                    format_tnd_fr(Decimal(line["net"])),
+                    format_tnd_fr(Decimal(line["closing"])),
+                ]
+            )
+        rows.append(
+            [
+                f"Prévision {forecast['month_title']}",
+                "",
+                "",
+                format_tnd_fr(Decimal(forecast["net_flow"])),
+                format_tnd_fr(Decimal(forecast["expected_closing"])),
+            ]
+        )
+        payload = self._build_pdf(
+            title=f"Trésorerie — {report['month_title']}",
+            meta="FinSight · prévision = moyenne arithmétique des flux nets des 6 mois précédents",
+            tables=[self._pdf_table(rows, [44, 32, 32, 32, 34])],
+        )
+        self._audit.log(
+            AuditAction.ACCOUNTING_EXPORT,
+            user_id=user_id,
+            request=request,
+            statement="cash_flow",
+            month=month,
+            format="pdf",
+        )
+        return payload
 
     # ------------------------------------------------------------- xlsx exports
 

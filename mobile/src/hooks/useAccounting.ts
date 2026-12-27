@@ -15,6 +15,7 @@ import {
   fetchIncomeStatement,
   fetchJournalEntries,
   fetchLedgerAccounts,
+  fetchCashFlow,
   fetchTrialBalance,
   fetchVatRates,
   fetchVatSummary,
@@ -32,6 +33,7 @@ export const ACCOUNTING_KEYS = {
   incomeStatement: (year: number) => ["accounting", "income-statement", year] as const,
   vat: (year: number) => ["accounting", "vat", year] as const,
   trialBalance: (month: string) => ["accounting", "trial-balance", month] as const,
+  cashFlow: (month: string) => ["accounting", "cash-flow", month] as const,
   vatRates: ["accounting", "vat-rates"] as const,
 };
 
@@ -143,6 +145,15 @@ export function useTrialBalance(month: string) {
   });
 }
 
+/** Phase 7 (F10): cash-flow report of the 6 months before ``month`` + forecast — cached. */
+export function useCashFlow(month: string) {
+  return useCachedQuery({
+    queryKey: ACCOUNTING_KEYS.cashFlow(month),
+    cacheKey: `accounting:cash-flow:${month}`,
+    queryFn: () => fetchCashFlow(month),
+  });
+}
+
 /** Phase 6: the user's configurable VAT rates (drives the journal form chips). */
 export function useVatRates() {
   return useCachedQuery({
@@ -168,7 +179,7 @@ export function useUpdateVatRates() {
 export function useExportAccountingPdf() {
   return useMutation({
     mutationFn: async (input: {
-      kind: "bilan" | "resultat" | "tva";
+      kind: "bilan" | "resultat" | "tva" | "tresorerie";
       year: number;
       month?: string;
     }) => {
@@ -184,7 +195,7 @@ export function useExportAccountingPdf() {
 export function useExportAccountingXlsx() {
   return useMutation({
     mutationFn: async (input: {
-      kind: "bilan" | "resultat" | "tva" | "balance";
+      kind: "bilan" | "resultat" | "tva" | "balance" | "tresorerie";
       year: number;
       month?: string;
     }) => {

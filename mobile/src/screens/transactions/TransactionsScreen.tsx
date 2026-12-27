@@ -1,6 +1,14 @@
-/** Transactions list screen (French UI): filter chips, paginated rows, add CTA. */
+/** Transactions list screen (French UI): search bar, filter chips, paginated rows, add CTA. */
 import { useState } from "react";
-import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from "react-native";
+import {
+  ActivityIndicator,
+  FlatList,
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
 import type { Transaction } from "../../api/types";
 import { Button } from "../../components/ui/Button";
 import { Screen } from "../../components/ui/Screen";
@@ -23,13 +31,51 @@ const FILTERS: { key: TypeFilter; label: string }[] = [
 export function TransactionsScreen({ navigation }: { navigation: TransactionsNavigationProp }) {
   const { colors } = useTheme();
   const [filter, setFilter] = useState<TypeFilter>("all");
+  /** Draft in the search bar; applied on submit (Task 11 note search). */
+  const [searchDraft, setSearchDraft] = useState("");
+  const [search, setSearch] = useState("");
 
-  const query = useTransactionsInfinite(filter === "all" ? {} : { type: filter });
+  const query = useTransactionsInfinite({
+    ...(filter === "all" ? {} : { type: filter }),
+    ...(search === "" ? {} : { q: search }),
+  });
   const transactions: Transaction[] = query.data?.pages.flatMap((page) => page.items) ?? [];
   const hasNextPage = query.hasNextPage === true;
 
   return (
     <Screen scroll={false} style={styles.screen}>
+      <View style={styles.searchRow}>
+        <TextInput
+          style={[styles.searchInput, { color: colors.text, borderColor: colors.border }]}
+          value={searchDraft}
+          onChangeText={setSearchDraft}
+          placeholder={t("transactions.searchHint")}
+          placeholderTextColor={colors.textMuted}
+          accessibilityLabel={t("transactions.searchHint")}
+          returnKeyType="search"
+          onSubmitEditing={() => setSearch(searchDraft.trim())}
+          autoCapitalize="none"
+        />
+        <Button
+          title={t("transactions.searchButton")}
+          onPress={() => setSearch(searchDraft.trim())}
+          variant="secondary"
+        />
+      </View>
+      {search !== "" ? (
+        <Pressable
+          onPress={() => {
+            setSearch("");
+            setSearchDraft("");
+          }}
+          accessibilityRole="button"
+          accessibilityLabel={t("transactions.clearSearch").replace("{q}", search)}
+        >
+          <Text style={{ color: colors.primary, fontSize: 13 }}>
+            {t("transactions.clearSearch").replace("{q}", search)}
+          </Text>
+        </Pressable>
+      ) : null}
       <View style={styles.filters} accessibilityRole="tablist">
         {FILTERS.map(({ key, label }) => {
           const active = filter === key;
@@ -59,6 +105,12 @@ export function TransactionsScreen({ navigation }: { navigation: TransactionsNav
       <Button
         title={t("transactions.add")}
         onPress={() => navigation.navigate("TransactionForm")}
+      />
+
+      <Button
+        title={t("transactions.map")}
+        onPress={() => navigation.navigate("ExpensesMap")}
+        variant="secondary"
       />
 
       <StaleDataBanner cachedAt={query.cachedAt} />
@@ -102,6 +154,11 @@ export function TransactionsScreen({ navigation }: { navigation: TransactionsNav
                   {formatDateFr(item.date)}
                   {item.note !== null && item.category !== null ? ` · ${item.category.name}` : ""}
                   {item.account !== null ? ` · ${item.account.name}` : ""}
+                  {item.scope === "professional"
+                    ? ` · ${t("ml.scope.badge.professional")}`
+                    : item.scope === "personal"
+                      ? ` · ${t("ml.scope.badge.personal")}`
+                      : ""}
                 </Text>
               </View>
               <Text
@@ -136,6 +193,15 @@ export function TransactionsScreen({ navigation }: { navigation: TransactionsNav
 
 const styles = StyleSheet.create({
   screen: { gap: 12 },
+  searchRow: { flexDirection: "row", gap: 8, alignItems: "center" },
+  searchInput: {
+    flex: 1,
+    borderWidth: 1,
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    fontSize: 14,
+  },
   filters: { flexDirection: "row", gap: 8 },
   chip: { borderRadius: 999, borderWidth: 1, paddingHorizontal: 14, paddingVertical: 7 },
   center: { flex: 1, alignItems: "center", justifyContent: "center", gap: 8 },

@@ -2,6 +2,8 @@
  * Receipts screen (French UI): photo upload, OCR scan (with TVA and
  * confidence), parsed fields, suggested transaction matches with one-tap
  * linking, and pending drafts that confirm into a transaction (Phase 3).
+ * Task 11: search over filename/tags, tag + retention filters, per-document
+ * tags, retention flag and pagination.
  */
 import { useState } from "react";
 import {
@@ -24,7 +26,14 @@ import {
   useDiscardDraft,
   useScanReceipt,
 } from "../../hooks/useReceipts";
-import { useDeleteDocument, useDocuments, useUploadDocument } from "../../hooks/useDocuments";
+import {
+  useAddDocumentTag,
+  useDeleteDocument,
+  useDocumentsInfinite,
+  useRemoveDocumentTag,
+  useUpdateDocumentRetention,
+  useUploadDocument,
+} from "../../hooks/useDocuments";
 import { mapApiErrorToFrench } from "../../i18n/errors";
 import { t, type FrKey } from "../../i18n/fr";
 import { formatDateFr } from "../../utils/dates";
@@ -42,8 +51,24 @@ const IMAGE_TYPES = new Set(["image/jpeg", "image/png"]);
 
 export function ReceiptsScreen() {
   const { colors } = useTheme();
-  const query = useDocuments();
-  const documents: DocumentItem[] = query.data ?? [];
+
+  /** Draft in the search bar; applied on submit (Task 11). */
+  const [searchDraft, setSearchDraft] = useState("");
+  const [search, setSearch] = useState("");
+  /** Retention filter: false = all documents, true = retention-flagged only. */
+  const [retentionOnly, setRetentionOnly] = useState(false);
+  /** Active tag filter (a document must carry ALL of them). */
+  const [tagFilter, setTagFilter] = useState<string[]>([]);
+
+  const query = useDocumentsInfinite({
+    ...(search === "" ? {} : { q: search }),
+    ...(retentionOnly ? { retention: true } : {}),
+    ...(tagFilter.length > 0 ? { tags: tagFilter } : {}),
+  });
+  const documents: DocumentItem[] = query.data?.pages.flatMap((page) => page.items) ?? [];
+  const hasNextPage = query.hasNextPage === true;
+  /** Tag filter chips: the tags visible on the loaded documents. */
+  const visibleTags = Array.from(new Set(documents.flatMap((item) => item.tags))).sort();
 
   const uploadMutation = useUploadDocument();
   const scanMutation = useScanReceipt();
@@ -52,6 +77,9 @@ export function ReceiptsScreen() {
   const createDraftMutation = useCreateDraft();
   const confirmDraftMutation = useConfirmDraft();
   const discardDraftMutation = useDiscardDraft();
+  const addTagMutation = useAddDocumentTag();
+  const removeTagMutation = useRemoveDocumentTag();
+  const retentionMutation = useUpdateDocumentRetention();
 
   /** Latest scan per document id (the document list stays the source of truth for links). */
   const [scans, setScans] = useState<Record<string, ReceiptScan>>({});
@@ -59,6 +87,8 @@ export function ReceiptsScreen() {
   const [linkDone, setLinkDone] = useState<string | null>(null);
   /** Typed dates for drafts whose scan could not read the receipt date. */
   const [draftDates, setDraftDates] = useState<Record<string, string>>({});
+  /** Typed tag names per document id (Task 11). */
+  const [tagDrafts, setTagDrafts] = useState<Record<string, string>>({});
 
   const addReceipt = async () => {
     setActionError(null);
@@ -158,6 +188,38 @@ export function ReceiptsScreen() {
     try {
       await discardDraftMutation.mutateAsync(documentId);
       setLinkDone(t("receipts.draftDiscarded"));
+    } catch (error) {
+      setActionError(mapApiErrorToFrench(error));
+    }
+  };
+
+  const addTag = async (documentId: string) => {
+    const tag = (tagDrafts[documentId] ?? "").trim();
+    if (tag === "") return;
+    setActionError(null);
+    setLinkDone(null);
+    try {
+      await addTagMutation.mutateAsync({ id: documentId, tag });
+      setTagDrafts((current) => ({ ...current, [documentId]: "" }));
+    } catch (error) {
+      setActionError(mapApiErrorToFrench(error));
+    }
+  };
+
+  const removeTag = async (documentId: string, tag: string) => {
+    setActionError(null);
+    setLinkDone(null);
+    try {
+      await removeTagMutation.mutateAsync({ id: documentId, tag });
+    } catch (error) {
+      setActionError(mapApiErrorToFrench(error));
+    }
+  };
+
+  const toggleRetention = async (document: DocumentItem) => {
+    setActionError(null);
+    try {
+      await retentionMutation.mutateAsync({ id: document.id, retention: !document.retention });
     } catch (error) {
       setActionError(mapApiErrorToFrench(error));
     }
@@ -305,6 +367,66 @@ export function ReceiptsScreen() {
     );
   };
 
+  const renderTagsCard = (document: DocumentItem) => (
+    <View style={styles.scanCard}>
+      <View style={styles.tagsRow}>
+        <Pressable
+          onPress={() => void toggleRetention(document)}
+          accessibilityRole="switch"
+          accessibilityState={{ checked: document.retention }}
+          accessibilityLabel={t("receipts.retentionLabel")}
+          style={[
+            styles.chip,
+            {
+              backgroundColor: document.retention ? colors.primary : colors.surface,
+              borderColor: document.retention ? colors.primary : colors.border,
+            },
+          ]}
+        >
+          <Text
+            style={{ color: document.retention ? colors.onPrimary : colors.text, fontSize: 13 }}
+          >
+            {t("receipts.retentionLabel")}
+          </Text>
+        </Pressable>
+        {document.tags.map((tag) => (
+          <Pressable
+            key={tag}
+            onPress={() => void removeTag(document.id, tag)}
+            accessibilityRole="button"
+            accessibilityLabel={t("receipts.tagRemove").replace("{tag}", tag)}
+            style={[styles.chip, { backgroundColor: colors.surface, borderColor: colors.border }]}
+          >
+            <Text style={{ color: colors.text, fontSize: 13 }}>{`#${tag} ✕`}</Text>
+          </Pressable>
+        ))}
+      </View>
+      <View style={styles.tagAddRow}>
+        <TextInput
+          style={[styles.tagInput, { color: colors.text, borderColor: colors.border }]}
+          value={tagDrafts[document.id] ?? ""}
+          onChangeText={(text) => setTagDrafts((current) => ({ ...current, [document.id]: text }))}
+          placeholder={t("receipts.tagAddHint")}
+          placeholderTextColor={colors.textMuted}
+          accessibilityLabel={t("receipts.tagAddHint")}
+          returnKeyType="done"
+          onSubmitEditing={() => void addTag(document.id)}
+          autoCapitalize="none"
+        />
+        <Button
+          title={t("receipts.tagAdd")}
+          onPress={() => void addTag(document.id)}
+          loading={
+            addTagMutation.isPending &&
+            addTagMutation.variables?.id === document.id &&
+            (tagDrafts[document.id] ?? "").trim() !== ""
+          }
+          variant="secondary"
+        />
+      </View>
+    </View>
+  );
+
   return (
     <Screen scroll style={styles.screen}>
       <Text style={[styles.title, { color: colors.text }]}>{t("receipts.title")}</Text>
@@ -322,6 +444,87 @@ export function ReceiptsScreen() {
       ) : null}
 
       <Text style={[styles.section, { color: colors.primary }]}>{t("receipts.listSection")}</Text>
+      <View style={styles.searchRow}>
+        <TextInput
+          style={[styles.searchInput, { color: colors.text, borderColor: colors.border }]}
+          value={searchDraft}
+          onChangeText={setSearchDraft}
+          placeholder={t("receipts.searchHint")}
+          placeholderTextColor={colors.textMuted}
+          accessibilityLabel={t("receipts.searchHint")}
+          returnKeyType="search"
+          onSubmitEditing={() => setSearch(searchDraft.trim())}
+          autoCapitalize="none"
+        />
+        <Button
+          title={t("receipts.searchButton")}
+          onPress={() => setSearch(searchDraft.trim())}
+          variant="secondary"
+        />
+      </View>
+      {search !== "" ? (
+        <Pressable
+          onPress={() => {
+            setSearch("");
+            setSearchDraft("");
+          }}
+          accessibilityRole="button"
+          accessibilityLabel={t("receipts.clearSearch").replace("{q}", search)}
+        >
+          <Text style={{ color: colors.primary, fontSize: 13 }}>
+            {t("receipts.clearSearch").replace("{q}", search)}
+          </Text>
+        </Pressable>
+      ) : null}
+      <View style={styles.filters}>
+        <Pressable
+          onPress={() => setRetentionOnly(!retentionOnly)}
+          accessibilityRole="button"
+          accessibilityState={{ selected: retentionOnly }}
+          accessibilityLabel={t("receipts.filterRetention")}
+          style={[
+            styles.chip,
+            {
+              backgroundColor: retentionOnly ? colors.primary : colors.surface,
+              borderColor: retentionOnly ? colors.primary : colors.border,
+            },
+          ]}
+        >
+          <Text style={{ color: retentionOnly ? colors.onPrimary : colors.text, fontSize: 13 }}>
+            {t("receipts.filterRetention")}
+          </Text>
+        </Pressable>
+        {visibleTags.map((tag) => {
+          const active = tagFilter.includes(tag);
+          return (
+            <Pressable
+              key={tag}
+              onPress={() =>
+                setTagFilter((current) =>
+                  current.includes(tag)
+                    ? current.filter((item) => item !== tag)
+                    : [...current, tag],
+                )
+              }
+              accessibilityRole="button"
+              accessibilityState={{ selected: active }}
+              accessibilityLabel={t("receipts.tagFilter").replace("{tag}", tag)}
+              style={[
+                styles.chip,
+                {
+                  backgroundColor: active ? colors.primary : colors.surface,
+                  borderColor: active ? colors.primary : colors.border,
+                },
+              ]}
+            >
+              <Text style={{ color: active ? colors.onPrimary : colors.text, fontSize: 13 }}>
+                {`#${tag}`}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+
       {query.isPending ? (
         <View style={styles.center}>
           <ActivityIndicator color={colors.primary} />
@@ -378,6 +581,7 @@ export function ReceiptsScreen() {
               <Text style={[styles.cardMeta, { color: colors.textMuted }]}>
                 {item.contentType} · {formatDateFr(item.uploadedAt)}
               </Text>
+              {renderTagsCard(item)}
               {renderDraftCard(item)}
               {renderScanCard(item)}
               <Button
@@ -387,6 +591,16 @@ export function ReceiptsScreen() {
               />
             </View>
           )}
+          ListFooterComponent={
+            hasNextPage ? (
+              <Button
+                title={query.isFetchingNextPage ? t("common.loading") : t("receipts.loadMore")}
+                onPress={() => void query.fetchNextPage()}
+                variant="secondary"
+                disabled={query.isFetchingNextPage}
+              />
+            ) : undefined
+          }
         />
       )}
     </Screen>
@@ -399,6 +613,17 @@ const styles = StyleSheet.create({
   subtitle: { fontSize: 14 },
   hint: { fontSize: 12 },
   section: { fontSize: 13, fontWeight: "700", textTransform: "uppercase", marginTop: 18 },
+  searchRow: { flexDirection: "row", gap: 8, alignItems: "center" },
+  searchInput: {
+    flex: 1,
+    borderWidth: 1,
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    fontSize: 14,
+  },
+  filters: { flexDirection: "row", gap: 8, flexWrap: "wrap" },
+  chip: { borderRadius: 999, borderWidth: 1, paddingHorizontal: 12, paddingVertical: 6 },
   center: { alignItems: "center", paddingVertical: 32, gap: 8 },
   emptyTitle: { fontSize: 17, fontWeight: "600" },
   emptyHint: { fontSize: 14 },
@@ -437,4 +662,14 @@ const styles = StyleSheet.create({
     fontSize: 14,
   },
   draftActions: { flexDirection: "row", gap: 8, marginTop: 4 },
+  tagsRow: { flexDirection: "row", gap: 6, flexWrap: "wrap", alignItems: "center" },
+  tagAddRow: { flexDirection: "row", gap: 8, alignItems: "center" },
+  tagInput: {
+    flex: 1,
+    borderWidth: 1,
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    fontSize: 14,
+  },
 });

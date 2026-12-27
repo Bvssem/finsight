@@ -5,6 +5,7 @@ import type {
   MlAnomaliesResult,
   MlRecommendationsResult,
   MlSuggestResult,
+  TransactionScope,
   TransactionType,
 } from "./types";
 
@@ -143,4 +144,132 @@ export function autoLabelCategories(dryRun = false): Promise<AutoLabelResult> {
       confidence: item.confidence,
     })),
   }));
+}
+
+// ---------------------------------------------------------------------------
+// Scope classification (task 9): per-user TF-IDF + LogisticRegression.
+// ---------------------------------------------------------------------------
+
+/** Which stage answered a scope suggestion. */
+export type ScopeSuggestSource = "user_model" | "cold_start" | "rules";
+
+export interface ScopeSuggestion {
+  source: ScopeSuggestSource;
+  scope: TransactionScope | null;
+  confidence: number | null;
+  labelled: number;
+  minimumSamples: number;
+  minimumPerClass: number;
+}
+
+interface ApiScopeSuggestDto {
+  source: ScopeSuggestSource;
+  scope: TransactionScope | null;
+  confidence: number | null;
+  labelled: number;
+  minimum_samples: number;
+  minimum_per_class: number;
+}
+
+/** Asks the per-user scope model for the likely scope of a note. */
+export function suggestScope(note: string): Promise<ScopeSuggestion> {
+  const params = new URLSearchParams({ note });
+  return apiGet<ApiScopeSuggestDto>(`/api/v1/ml/scope/suggest?${params.toString()}`).then(
+    (dto) => ({
+      source: dto.source,
+      scope: dto.scope,
+      confidence: dto.confidence,
+      labelled: dto.labelled,
+      minimumSamples: dto.minimum_samples,
+      minimumPerClass: dto.minimum_per_class,
+    }),
+  );
+}
+
+/** One class of the held-out metrics of a retrained model version. */
+export interface ScopeClassMetrics {
+  precision: number;
+  recall: number;
+  f1: number;
+  support: number;
+}
+
+export interface ScopeModelMetrics {
+  accuracy: number;
+  perClass: { personal: ScopeClassMetrics; professional: ScopeClassMetrics };
+  /** rows = true, columns = predicted, order [personal, professional]. */
+  confusionMatrix: number[][];
+  trainSize: number;
+  testSize: number;
+  split: { testSize: number; stratified: boolean; randomState: number };
+}
+
+export interface ScopeModelVersion {
+  trained: boolean;
+  version: number | null;
+  source: "user" | "cold_start" | null;
+  labelled: number;
+  classCounts: { personal: number; professional: number };
+  minimumSamples: number;
+  minimumPerClass: number;
+  metrics?: ScopeModelMetrics;
+  createdAt?: string;
+}
+
+interface ApiScopeModelDto {
+  trained: boolean;
+  version: number | null;
+  source: "user" | "cold_start" | null;
+  labelled: number;
+  class_counts: { personal: number; professional: number };
+  minimum_samples: number;
+  minimum_per_class: number;
+  metrics?: {
+    accuracy: number;
+    per_class: { personal: ScopeClassMetrics; professional: ScopeClassMetrics };
+    confusion_matrix: number[][];
+    train_size: number;
+    test_size: number;
+    split: { test_size: number; stratified: boolean; random_state: number };
+  };
+  created_at?: string;
+}
+
+function toScopeModelVersion(dto: ApiScopeModelDto): ScopeModelVersion {
+  return {
+    trained: dto.trained,
+    version: dto.version,
+    source: dto.source,
+    labelled: dto.labelled,
+    classCounts: dto.class_counts,
+    minimumSamples: dto.minimum_samples,
+    minimumPerClass: dto.minimum_per_class,
+    ...(dto.metrics !== undefined
+      ? {
+          metrics: {
+            accuracy: dto.metrics.accuracy,
+            perClass: dto.metrics.per_class,
+            confusionMatrix: dto.metrics.confusion_matrix,
+            trainSize: dto.metrics.train_size,
+            testSize: dto.metrics.test_size,
+            split: {
+              testSize: dto.metrics.split.test_size,
+              stratified: dto.metrics.split.stratified,
+              randomState: dto.metrics.split.random_state,
+            },
+          },
+        }
+      : {}),
+    ...(dto.created_at !== undefined ? { createdAt: dto.created_at } : {}),
+  };
+}
+
+/** Retrains the user's scope model and stores the next version. */
+export function retrainScopeModel(): Promise<ScopeModelVersion> {
+  return apiPost<ApiScopeModelDto>("/api/v1/ml/scope/retrain").then(toScopeModelVersion);
+}
+
+/** The active (latest) scope model version and its held-out metrics. */
+export function getScopeMetrics(): Promise<ScopeModelVersion> {
+  return apiGet<ApiScopeModelDto>("/api/v1/ml/scope/metrics").then(toScopeModelVersion);
 }

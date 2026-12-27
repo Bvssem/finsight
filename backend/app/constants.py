@@ -53,6 +53,10 @@ class AuditAction(StrEnum):
     BANK_SYNC = "bank.sync"
     DOCUMENT_UPLOAD = "document.upload"
     DOCUMENT_DELETE = "document.delete"
+    # Document tags / retention (Task 11)
+    DOCUMENT_TAG_ADD = "document.tag_add"
+    DOCUMENT_TAG_REMOVE = "document.tag_remove"
+    DOCUMENT_RETENTION_UPDATE = "document.retention_update"
     # Receipt OCR / reports (Sprint 6)
     DOCUMENT_SCAN = "document.scan"
     DOCUMENT_ATTACH = "document.attach"
@@ -78,6 +82,17 @@ class AuditAction(StrEnum):
     DATA_DELETION = "data.deletion"
     # ML insights (Phase 4)
     ML_AUTO_LABEL = "ml.auto_label"
+    # Expense reports / notes de frais (Phase 7)
+    EXPENSE_REPORT_CREATE = "expense_report.create"
+    EXPENSE_REPORT_UPDATE = "expense_report.update"
+    EXPENSE_REPORT_DELETE = "expense_report.delete"
+    EXPENSE_REPORT_SUBMIT = "expense_report.submit"
+    EXPENSE_REPORT_APPROVE = "expense_report.approve"
+    EXPENSE_REPORT_REJECT = "expense_report.reject"
+    EXPENSE_REPORT_EXPORT = "expense_report.export"
+
+    # Scope classification (task 9)
+    ML_SCOPE_RETRAIN = "ml.scope_retrain"
 
 
 class ErrorCode:
@@ -136,6 +151,8 @@ class ErrorCode:
     BANK_SYNC_EMPTY = "bank_sync_empty"
     DOCUMENT_INVALID_TYPE = "document_invalid_type"
     DOCUMENT_TOO_LARGE = "document_too_large"
+    DOCUMENT_TAG_LIMIT = "document_tag_limit"  # Task 11: tags per document cap
+    DOCUMENT_TAG_NOT_FOUND = "document_tag_not_found"  # Task 11: absent tag
     # Receipt OCR / reports (Sprint 6)
     OCR_UNAVAILABLE = "ocr_unavailable"
     OCR_UNSUPPORTED_TYPE = "ocr_unsupported_type"
@@ -162,6 +179,13 @@ class ErrorCode:
     YEAR_INVALID = "year_invalid"
     # Offline sync / admin console (Sprint 8)
     SELF_MODIFICATION_FORBIDDEN = "self_modification_forbidden"
+    # Expense reports / notes de frais (Phase 7)
+    EXPENSE_REPORT_NOT_DRAFT = "expense_report_not_draft"
+    EXPENSE_REPORT_INVALID_TRANSITION = "expense_report_invalid_transition"
+    EXPENSE_REPORT_TRANSACTION_INVALID = "expense_report_transaction_invalid"
+    EXPENSE_REPORT_TRANSACTION_IN_USE = "expense_report_transaction_in_use"
+    EXPENSE_REPORT_SELF_DECISION = "expense_report_self_decision"
+    TRANSACTION_IN_EXPENSE_REPORT = "transaction_in_expense_report"
 
 
 #: Entity kinds: the app separates personal and professional finances.
@@ -269,14 +293,56 @@ ML_RECURRING_AMOUNT_TOLERANCE = 0.2
 #: Page size cap for GET /notifications.
 NOTIFICATIONS_MAX_PAGE_SIZE = 100
 
+# Documents (Task 11): tags and the retention flag live in GridFS metadata.
+#: Maximum tags on one document (adding more raises document_tag_limit).
+DOCUMENT_MAX_TAGS = 20
+#: Maximum length of a single tag.
+DOCUMENT_TAG_MAX_LENGTH = 40
+
 # Bank branch / ATM locator (sandbox demo catalog, Sprint 8).
 BRANCH_TYPES: tuple[str, ...] = ("branch", "atm")
 BRANCH_DEFAULT_RADIUS_KM = 25.0
 BRANCH_MAX_RADIUS_KM = 100.0
 BRANCH_MAX_RESULTS = 50
 
+# ------------------------------------------------------------------ Task 9
+
+# Transaction scope: the app separates personal and professional usage.
+#: Allowed values of the optional ``scope`` field on transactions.
+TRANSACTION_SCOPES: tuple[str, ...] = ("personal", "professional")
+
+# Scope classification (per-user TF-IDF + LogisticRegression).
+#: Minimum scope-labelled transactions (with a note) before a personalised
+#: model replaces the cold-start one. 5 per scope keeps the 80/20 stratified
+#: split meaningful (>= 1 held-out example per class).
+SCOPE_MIN_TRAINING_SAMPLES = 10
+#: Minimum labelled transactions per scope class.
+SCOPE_MIN_SAMPLES_PER_CLASS = 5
+#: Held-out share of the stratified train/evaluation split.
+SCOPE_TEST_SIZE = 0.2
+#: Fixed seed: same data always trains the same model (reproducibility).
+SCOPE_RANDOM_STATE = 42
+#: Training set size cap (newest scope-labelled transactions kept).
+SCOPE_MAX_TRAINING_SAMPLES = 2000
+#: Softmax confidence below which the suggest flow falls back to the rules.
+SCOPE_SUGGEST_MIN_CONFIDENCE = 0.6
+#: Fixed confidence credited to a rule-based (keyword) suggestion.
+SCOPE_RULE_CONFIDENCE = 0.55
+
 # Offline synchronization.
 #: Maximum queued mutations per sync push.
 SYNC_MAX_ITEMS = 100
 #: Default pull page size.
 SYNC_DEFAULT_PAGE_SIZE = 100
+
+# Expense reports / notes de frais (Phase 7).
+#: Status machine: draft -> submitted -> approved | rejected, rejected -> draft.
+EXPENSE_REPORT_STATUSES: tuple[str, ...] = ("draft", "submitted", "approved", "rejected")
+#: Maximum transactions referenced by one report.
+EXPENSE_REPORT_MAX_TRANSACTIONS = 100
+#: Page size cap for GET /expense-reports.
+EXPENSE_REPORTS_MAX_PAGE_SIZE = 100
+
+# Financial assistant (Task 8).
+#: Merchants listed by the ``top_merchants`` question (rest still counted).
+ASSISTANT_TOP_MERCHANTS = 5

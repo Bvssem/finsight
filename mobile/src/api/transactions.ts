@@ -5,6 +5,7 @@ import type {
   ApiTransactionListDto,
   Transaction,
   TransactionList,
+  TransactionScope,
   TransactionType,
 } from "./types";
 import { toTransaction, toTransactionList } from "./types";
@@ -17,6 +18,14 @@ export interface TransactionFilters {
   accountId?: string;
   dateFrom?: string;
   dateTo?: string;
+  /** Task 9: filter by usage scope (undefined = all scopes). */
+  scope?: TransactionScope;
+
+  /** true: only geolocated transactions (map screen); false: only unlocated. */
+  hasLocation?: boolean;
+
+  /** Substring search over the note (case/accent-insensitive, Task 11). */
+  q?: string;
 }
 
 export interface TransactionInput {
@@ -29,6 +38,12 @@ export interface TransactionInput {
   note?: string | null;
   /** ISO 8601 date-time, e.g. "2026-12-01T00:00:00Z". */
   date: string;
+  /** Optional usage scope (task 9); null/undefined = no scope. */
+  scope?: TransactionScope | null;
+
+  /** Optional WGS84 pair (decimal degrees); both null = no location. */
+  latitude?: number | null;
+  longitude?: number | null;
 }
 
 function buildQuery(filters: TransactionFilters): string {
@@ -54,6 +69,15 @@ function buildQuery(filters: TransactionFilters): string {
   if (filters.dateTo !== undefined) {
     params.set("date_to", filters.dateTo);
   }
+  if (filters.scope !== undefined) {
+    params.set("scope", filters.scope);
+  }
+  if (filters.hasLocation !== undefined) {
+    params.set("has_location", String(filters.hasLocation));
+  }
+  if (filters.q !== undefined && filters.q !== "") {
+    params.set("q", filters.q);
+  }
   const query = params.toString();
   return query === "" ? "" : `?${query}`;
 }
@@ -76,6 +100,10 @@ export function createTransaction(input: TransactionInput): Promise<Transaction>
     account_id: input.accountId ?? null,
     note: input.note ?? null,
     date: input.date,
+    ...(input.scope !== undefined ? { scope: input.scope ?? "" } : {}),
+
+    latitude: input.latitude ?? null,
+    longitude: input.longitude ?? null,
   }).then(toTransaction);
 }
 
@@ -90,6 +118,14 @@ export function updateTransaction(
     ...(changes.accountId !== undefined ? { account_id: changes.accountId ?? null } : {}),
     ...(changes.note !== undefined ? { note: changes.note } : {}),
     ...(changes.date !== undefined ? { date: changes.date } : {}),
+    // "" clears the scope server-side (same convention as category/account).
+    ...(changes.scope !== undefined ? { scope: changes.scope ?? "" } : {}),
+
+    // The location pair always moves together: sending both (null = clear)
+    // matches the backend's both-or-neither rule.
+    ...(changes.latitude !== undefined
+      ? { latitude: changes.latitude ?? null, longitude: changes.longitude ?? null }
+      : {}),
   }).then(toTransaction);
 }
 

@@ -2,7 +2,8 @@
 
 Amounts are TND with exactly 3 decimal places, exchanged as strings
 (e.g. ``"125.500"``) and stored as Decimal128. Successful mutations
-trigger a budget re-evaluation (notification center, Sprint 8); the
+trigger a budget re-evaluation (notification center, Sprint 8) and, for a
+newly created expense, a median/MAD anomaly check (Task 8); the
 transaction itself is already committed, so an evaluation hiccup is logged
 and never fails the request.
 """
@@ -38,6 +39,23 @@ def _reevaluate_budget_alerts(user_id: ObjectId) -> None:
         current_app.logger.warning("Budget alert evaluation failed for user %s", user_id)
 
 
+def _evaluate_anomaly_alert(user_id: ObjectId, transaction_id: ObjectId) -> None:
+    """Score one new expense with the median/MAD detector; absorb failures.
+
+    Called only on the creation path and only for expenses (the detector is
+    expense-only by design). A flagged expense becomes a deduplicated
+    ``anomaly_alert`` notification, unless the user turned those off.
+    """
+    try:
+        get_notifications_service().evaluate_anomaly(user_id=user_id, transaction_id=transaction_id)
+    except Exception:
+        current_app.logger.warning(
+            "Anomaly alert evaluation failed for user %s transaction %s",
+            user_id,
+            transaction_id,
+        )
+
+
 @bp.get("")
 @jwt_required()
 def list_transactions():
@@ -52,6 +70,16 @@ def list_transactions():
       - {in: query, name: category_id, type: string, required: false}
       - {in: query, name: date_from, type: string, format: date-time, required: false}
       - {in: query, name: date_to, type: string, format: date-time, required: false}
+      - {in: query, name: scope, type: string, required: false, enum: [personal, professional],
+         description: "Filter by transaction scope (task 9)."}
+
+      - {in: query, name: has_location, type: boolean, required: false,
+         description: "true: only transactions carrying coordinates (map
+           screen); false: only unlocated ones; omitted: all."}
+
+      - {in: query, name: q, type: string, required: false,
+         description: "Substring search over the note, case- and accent-insensitive
+                       (e.g. q=CAFE matches 'Café'), combined with the other filters."}
     responses:
       200:
         description: Newest first; each item embeds its category summary.
@@ -107,6 +135,17 @@ def create_transaction():
               category_id: {type: string, description: optional, example: 65f1...}
               note: {type: string, maxLength: 500, description: optional}
               date: {type: string, format: date-time, example: "2026-12-01T00:00:00Z"}
+              scope:
+                type: string
+                enum: [personal, professional]
+                description: "Optional usage scope (task 9)."
+
+              latitude: {type: number, format: double, required: false,
+                description: "Optional WGS84 decimal degrees (-90..90); must
+                  come with longitude."}
+              longitude: {type: number, format: double, required: false,
+                description: "Optional WGS84 decimal degrees (-180..180); must
+                  come with latitude."}
     responses:
       201:
         description: Transaction created.
@@ -119,6 +158,8 @@ def create_transaction():
     user_id = ObjectId(get_jwt_identity())
     result = get_transaction_service().create(user_id=user_id, data=body, request=request)
     _reevaluate_budget_alerts(user_id)
+    if body.type == "expense":
+        _evaluate_anomaly_alert(user_id, ObjectId(result["id"]))
     return jsonify(result), 201
 
 
@@ -157,6 +198,8 @@ def update_transaction(transaction_id: str):
           schema:
             type: object
             description: Any subset of the creation fields; at least one required.
+                latitude/longitude follow the creation rules and are both
+                cleared when both are sent as null.
     responses:
       200:
         description: Updated transaction.
